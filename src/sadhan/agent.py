@@ -4,11 +4,14 @@ from .state import State
 
 
 class Agent:
-    def __init__(self, *, provider, config, tools, hooks, bus=None):
+    def __init__(self, *, provider, config, tools, hooks, bus=None,history:list[Message] | None):
         self.config = config
         self.bus = bus if bus is not None else EventBus()
         self.provider = provider
         self.state = State()
+        if history:
+            for message in history:
+                self.state.add(message)
         self.tools = tools
         self.hooks = hooks
         self._is_step_tool_failed = False
