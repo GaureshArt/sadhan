@@ -4,7 +4,10 @@ import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from .event import Event, MessageCommitted
+from .messages import Message
 
 logger = logging.getLogger(__name__)
 
@@ -13,6 +16,29 @@ def new_session_name() -> str:
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     tag = secrets.token_hex(3)
     return f"{stamp}-{tag}"
+
+
+def load_messages(path: Path) -> list[Message]:
+    messages: list[Message] = []
+    with path.open("r", encoding="utf-8") as f:
+        for i, line in enumerate(f, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line)
+                message = record["message"]
+                messages.append(Message.model_validate(message))
+            except (json.JSONDecodeError, ValidationError, KeyError):
+                logger.warning("%s line  %d unreadable, skipping", path.name, i)
+    return messages
+
+
+def latest_session_name(session_dir: Path) -> str:
+    files = sorted(session_dir.glob("*.jsonl"))
+    if not files:
+        raise FileNotFoundError(f"No sessions found in {session_dir}")
+    return files[-1].stem
 
 
 class SessionRecorder:
