@@ -34,6 +34,9 @@ def load_plugins(directory: Path, host: PluginHost) -> None:
         return
     for path in sorted(directory.glob("*.py")):
         name = f"sadhan_plugin_{path.stem}"
+        if name in sys.modules:
+            logger.warning("Plugin %s already loaded", path.name)
+            continue
         try:
             spec = importlib.util.spec_from_file_location(name, path)
             module = importlib.util.module_from_spec(spec)
