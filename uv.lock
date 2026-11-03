@@ -1611,7 +1611,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "litellm" },
+    { name = "litellm", specifier = ">=1.101,<1.106" },
     { name = "pydantic", specifier = ">=2.13.4" },
 ]
 
