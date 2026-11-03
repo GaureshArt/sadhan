@@ -1,4 +1,4 @@
-from .event import ErrorOccurred, EventBus, RunFinished, StepStarted, TextDelta, ToolFinished, ToolStarted
+from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, ToolFinished, ToolStarted
 from .messages import Message, ToolResultBlock
 from .state import State
 
@@ -13,6 +13,10 @@ class Agent:
         self.hooks = hooks
         self._is_step_tool_failed = False
 
+    def _commit(self, message: Message):
+        self.state.add(message)
+        self.bus.emit(MessageCommitted(message=message))
+
     async def _step(self):
         reply = await self.provider.chat(
             messages=self.state.messages,
@@ -20,7 +24,7 @@ class Agent:
             system_prompt=self.config.system_prompt,
             on_text_delta=lambda delta: self.bus.emit(TextDelta(delta=delta)),
         )
-        self.state.add(reply)
+        self._commit(reply)
 
         if not reply.tool_uses:
             return True
@@ -49,11 +53,11 @@ class Agent:
             self.bus.emit(ToolFinished(call=call, result=result))
             results.append(result)
 
-        self.state.add(Message(role="user", content=results))
+        self._commit(Message(role="user", content=results))
         return False
 
     async def run(self, user_query: str):
-        self.state.add(Message.user(user_query))
+        self._commit(Message.user(user_query))
         self.state.status = "running"
         while True:
             self.state.step += 1

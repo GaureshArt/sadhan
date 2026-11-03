@@ -46,6 +46,11 @@ class TextDelta(Event):
     delta: str
 
 
+class MessageCommitted(Event):
+    type: Literal["message_committed"] = "message_committed"
+    message: Message
+
+
 Handler = Callable[[Event], None]
 
 

@@ -9,6 +9,7 @@ from .config import Config
 from .event import EventBus
 from .plugins import PluginHost, load_plugins
 from .provider import LiteLLMProvider
+from .sessions import SessionRecorder
 from .tools.bash import BashTool
 
 MODEL = "ollama_chat/qwen3.5:4b"
@@ -41,6 +42,8 @@ async def amain(model: str, api_base: str | None, workdir: Path) -> None:
     BashTool.register(host)
     load_plugins(Path.home() / ".sadhan" / "plugins", host)
     load_plugins(workdir / ".sadhan" / "plugins", host)
+    recorder = SessionRecorder(config.working_dir / ".sadhan" / "sessions")
+    bus.subscribe(recorder.handle)
     bus.subscribe(CliRenderer().handle)
     agent = Agent(provider=LiteLLMProvider(config.model, config.api_base), config=config, tools=host.tools, bus=bus, hooks=host.before_tool_hooks)
     try:
