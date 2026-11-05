@@ -1,10 +1,10 @@
-from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, ToolFinished, ToolStarted
+from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
 from .messages import Message, ToolResultBlock
 from .state import State
 
 
 class Agent:
-    def __init__(self, *, provider, config, tools, hooks, bus=None,history:list[Message] | None):
+    def __init__(self, *, provider, config, tools, hooks, bus=None, history: list[Message] | None = None):
         self.config = config
         self.bus = bus if bus is not None else EventBus()
         self.provider = provider
@@ -21,12 +21,23 @@ class Agent:
         self.bus.emit(MessageCommitted(message=message))
 
     async def _step(self):
-        reply = await self.provider.chat(
+        chat_result = await self.provider.chat(
             messages=self.state.messages,
             tools=self.tools.schemas(),
             system_prompt=self.config.system_prompt,
             on_text_delta=lambda delta: self.bus.emit(TextDelta(delta=delta)),
         )
+        if chat_result.usage:
+            self.state.record_usage(prompt_tokens=chat_result.usage.prompt_tokens, completion_tokens=chat_result.usage.completion_tokens)
+            self.bus.emit(
+                TokenUsageReported(
+                    prompt_tokens=self.state.last_prompt_tokens,
+                    completion_tokens=self.state.last_completion_tokens,
+                    total_completion_tokens=self.state.total_completion_tokens,
+                    total_prompt_tokens=self.state.total_prompt_tokens,
+                )
+            )
+        reply = chat_result.message
         self._commit(reply)
 
         if not reply.tool_uses:
@@ -37,7 +48,7 @@ class Agent:
 
             tool = self.tools.get(call.name)
             if tool is None:
-                result = ToolResultBlock(tool_use_id=call.id, content=f"Unknown tool: {call.name}", is_error=True)
+                tool_result = ToolResultBlock(tool_use_id=call.id, content=f"Unknown tool: {call.name}", is_error=True)
                 self._is_step_tool_failed = True
             else:
                 try:
@@ -45,16 +56,16 @@ class Agent:
                     for hook in self.hooks:
                         reason = await hook(call)
                         if reason is not None:
-                            result = ToolResultBlock(tool_use_id=call.id, content=f"[BLOCKED] {reason}", is_error=True)
+                            tool_result = ToolResultBlock(tool_use_id=call.id, content=f"[BLOCKED] {reason}", is_error=True)
                             break
                     else:
                         output = await tool.run(args)
-                        result = ToolResultBlock(tool_use_id=call.id, content=output)
+                        tool_result = ToolResultBlock(tool_use_id=call.id, content=output)
                 except Exception as exc:
-                    result = ToolResultBlock(tool_use_id=call.id, content=str(exc), is_error=True)
+                    tool_result = ToolResultBlock(tool_use_id=call.id, content=str(exc), is_error=True)
                     self._is_step_tool_failed = True
-            self.bus.emit(ToolFinished(call=call, result=result))
-            results.append(result)
+            self.bus.emit(ToolFinished(call=call, result=tool_result))
+            results.append(tool_result)
 
         self._commit(Message(role="user", content=results))
         return False

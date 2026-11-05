@@ -4,6 +4,7 @@ from .event import (
     RunFinished,
     StepStarted,
     TextDelta,
+    TokenUsageReported,
     ToolFinished,
     ToolStarted,
 )
@@ -35,3 +36,8 @@ class CliRenderer:
                 print(f"Run {event.status}.")
         elif isinstance(event, ErrorOccurred):
             print(f"Error: {event.error}")
+        elif isinstance(event, TokenUsageReported):
+            print(
+                f"Tokens IN:{event.prompt_tokens} / OUT: {event.completion_tokens} | "
+                f"Total Tokens IN:{event.total_prompt_tokens} / OUT: {event.total_completion_tokens}"
+            )

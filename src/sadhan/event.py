@@ -51,6 +51,14 @@ class MessageCommitted(Event):
     message: Message
 
 
+class TokenUsageReported(Event):
+    type: Literal["token_usage_reported"] = "token_usage_reported"
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_prompt_tokens: int = 0
+    total_completion_tokens: int = 0
+
+
 Handler = Callable[[Event], None]
 
 

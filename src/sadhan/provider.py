@@ -5,6 +5,7 @@ from typing import Any
 from uuid import uuid4
 
 from litellm import acompletion, stream_chunk_builder
+from pydantic import BaseModel
 
 from .messages import Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
 
@@ -13,8 +14,20 @@ logger = getLogger(__name__)
 TextCallback = Callable[[str], None]
 
 
+class Usage(BaseModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+class ChatResult(BaseModel):
+    usage: Usage | None = None
+    message: Message
+
+
 class Provider:
-    async def chat(self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None) -> Message:
+    async def chat(
+        self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None
+    ) -> ChatResult:
         raise NotImplementedError
 
 
@@ -82,7 +95,19 @@ class LiteLLMProvider(Provider):
             return {}
         return parsed if isinstance(parsed, dict) else {}
 
-    async def chat(self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None) -> Message:
+    def _collect_usage(self, response: Any) -> Usage | None:
+        raw = getattr(response, "usage", None)
+        if raw is None:
+            return None
+        prompt = getattr(raw, "prompt_tokens", None)
+        completion = getattr(raw, "completion_tokens", None)
+        if not prompt and not completion:
+            return None
+        return Usage(prompt_tokens=prompt, completion_tokens=completion)
+
+    async def chat(
+        self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None
+    ) -> ChatResult:
         wire = self._to_wire(messages=messages, system_prompt=system_prompt)
         kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True}
         chunks = []
@@ -101,4 +126,4 @@ class LiteLLMProvider(Provider):
 
         if response is None:
             raise RuntimeError("Model returned an empty stream")
-        return self._from_response(response)
+        return ChatResult(message=self._from_response(response), usage=self._collect_usage(response))
