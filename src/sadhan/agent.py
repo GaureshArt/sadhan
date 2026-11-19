@@ -4,7 +4,7 @@ from .state import State
 
 
 class Agent:
-    def __init__(self, *, provider, config, tools, hooks, bus=None, history: list[Message] | None = None):
+    def __init__(self, *, provider, config, tools, hooks, bus=None, history: list[Message] | None = None, compactor=None):
         self.config = config
         self.bus = bus if bus is not None else EventBus()
         self.provider = provider
@@ -15,12 +15,17 @@ class Agent:
         self.tools = tools
         self.hooks = hooks
         self._is_step_tool_failed = False
+        self.compactor = compactor
 
     def _commit(self, message: Message):
         self.state.add(message)
         self.bus.emit(MessageCommitted(message=message))
 
     async def _step(self):
+        if self.compactor:
+            fresh = await self.compactor.maybe_compact(self.state.messages, self.tools.schemas())
+            if fresh is not None:
+                self.state.messages = fresh
         chat_result = await self.provider.chat(
             messages=self.state.messages,
             tools=self.tools.schemas(),

@@ -59,6 +59,12 @@ class TokenUsageReported(Event):
     total_completion_tokens: int = 0
 
 
+class GaugeReported(Event):
+    type: Literal["gauge_reported"] = "gauge_reported"
+    context_tokens: int = 0
+    context_window: int = 0
+
+
 Handler = Callable[[Event], None]
 
 

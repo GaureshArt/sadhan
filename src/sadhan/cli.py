@@ -1,6 +1,7 @@
 from .event import (
     ErrorOccurred,
     Event,
+    GaugeReported,
     RunFinished,
     StepStarted,
     TextDelta,
@@ -41,3 +42,6 @@ class CliRenderer:
                 f"Tokens IN:{event.prompt_tokens} / OUT: {event.completion_tokens} | "
                 f"Total Tokens IN:{event.total_prompt_tokens} / OUT: {event.total_completion_tokens}"
             )
+        elif isinstance(event, GaugeReported):
+            if event.context_tokens * 2 >= event.context_window:
+                print(f"[context {event.context_tokens:,} / {event.context_window:,} tokens]")

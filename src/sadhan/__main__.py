@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .agent import Agent
 from .cli import CliRenderer
+from .compaction import Compactor
 from .config import Config
 from .event import EventBus
 from .messages import Message
@@ -35,8 +36,8 @@ async def repl(agent) -> None:
         await agent.run(query)
 
 
-async def amain(model: str, api_base: str | None, workdir: Path, resume, cont) -> None:
-    config = Config(model=model, api_base=api_base, working_dir=workdir)
+async def amain(model: str, api_base: str | None, workdir: Path, resume, cont: bool = False, context_window: int | None = None) -> None:
+    config = Config(model=model, api_base=api_base, working_dir=workdir, context_window=context_window)
     session_dir = workdir / ".sadhan" / "sessions"
 
     bus = EventBus()
@@ -61,17 +62,11 @@ async def amain(model: str, api_base: str | None, workdir: Path, resume, cont) -
             raise SystemExit(f"Sadhan: No sessions in {session_dir} yet") from None
         history = load_messages(session_dir / f"{name}.jsonl")
         print(f"Continued {name} ({len(history)} Messages)")
-
+    provider = LiteLLMProvider(config.model, config.api_base)
+    compactor = Compactor(provider, config, bus)
     recorder = SessionRecorder(session_dir, name=name)
     bus.subscribe(recorder.handle)
-    agent = Agent(
-        provider=LiteLLMProvider(config.model, config.api_base),
-        config=config,
-        tools=host.tools,
-        bus=bus,
-        hooks=host.before_tool_hooks,
-        history=history,
-    )
+    agent = Agent(provider=provider, config=config, tools=host.tools, bus=bus, hooks=host.before_tool_hooks, history=history, compactor=compactor)
     try:
         await repl(agent)
     finally:
@@ -86,12 +81,13 @@ def main() -> None:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--resume")
     group.add_argument("--continue", action="store_true", dest="cont")
+    parser.add_argument("--context-window", type=int)
     args = parser.parse_args()
 
     if not args.cwd.is_dir():
         parser.error(f"--cwd: {args.cwd} is not a directory")
     with suppress(KeyboardInterrupt):
-        asyncio.run(amain(args.model, args.api_base, args.cwd.resolve(), resume=args.resume, cont=args.cont))
+        asyncio.run(amain(args.model, args.api_base, args.cwd.resolve(), resume=args.resume, cont=args.cont, context_window=args.context_window))
 
 
 if __name__ == "__main__":

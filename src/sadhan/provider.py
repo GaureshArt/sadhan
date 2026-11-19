@@ -4,7 +4,7 @@ from logging import getLogger
 from typing import Any
 from uuid import uuid4
 
-from litellm import acompletion, stream_chunk_builder
+from litellm import acompletion, stream_chunk_builder, token_counter
 from pydantic import BaseModel
 
 from .messages import Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
@@ -127,3 +127,13 @@ class LiteLLMProvider(Provider):
         if response is None:
             raise RuntimeError("Model returned an empty stream")
         return ChatResult(message=self._from_response(response), usage=self._collect_usage(response))
+
+    def estimate_tokens(self, messages: list[Message], tools: list[dict], system_prompt: str | None) -> int:
+        wire = self._to_wire(messages, system_prompt)
+        try:
+            count = token_counter(model=self.model, messages=wire) or 0
+        except Exception:
+            text = " ".join(str(m.get("content", "")) for m in wire if m.get("content") is not None)
+            count = len(text) // 4
+        count += len(json.dumps(tools or [])) // 4
+        return count
