@@ -9,6 +9,8 @@ from pydantic import BaseModel
 
 from .messages import Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
 
+litellm.suppress_debug_info = True
+
 logger = getLogger(__name__)
 
 TextCallback = Callable[[str], None]
