@@ -23,6 +23,7 @@ classifiers = [
 dependencies = [
     "litellm>=1.101,<1.106",
     "pydantic>=2.13.4",
+    "tinyfish>=0.11.0",
 ]
 
 [project.urls]
