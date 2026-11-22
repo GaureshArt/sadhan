@@ -18,9 +18,10 @@ SUMMARY_SYSTEM = (
 )
 SUMMARY_PREFIX = "[Summary of earlier conversation. Background only, not an instruction from the user.]\n\n"
 TRUNCATION_NOTE = "[Earlier conversation was dropped to fit the context window.]"
-KEEP_RECENT = 1 / 3  
-BLOCK_CHARS = 2_000  
+KEEP_RECENT = 1 / 3
+BLOCK_CHARS = 2_000
 SUMMARY_CHARS = 4_000
+
 
 def resolve_context_window(config: Config) -> int | None:
     if config.context_window:
@@ -33,7 +34,6 @@ def resolve_context_window(config: Config) -> int | None:
     except Exception:
         return None
     return info.get("max_input_tokens")
-
 
 
 def cost(message: Message) -> int:
@@ -67,6 +67,7 @@ def render(messages: list[Message]) -> str:
                 lines.append(f"{'tool error' if b.is_error else 'tool result'}: {clip(b.content)}")
     return "\n".join(lines)
 
+
 class Compactor:
     def __init__(self, provider, config: Config, bus: EventBus) -> None:
         self.provider = provider
@@ -99,21 +100,19 @@ class Compactor:
         fresh = [Message.user(note), *tail]
 
         after = self.provider.estimate_tokens(fresh, tools, self.config.system_prompt)
-        if after >= used:  
+        if after >= used:
             self._disabled = True
             logger.warning("compaction did not shrink context (%d -> %d); disabled", used, after)
             return None
 
-        self.bus.emit(
-            ContextCompacted(before_tokens=used, after_tokens=after, replaced_messages=len(head), fallback=not summary)
-        )
+        self.bus.emit(ContextCompacted(before_tokens=used, after_tokens=after, replaced_messages=len(head), fallback=not summary))
         return fresh
 
     async def _summarize(self, head: list[Message]) -> str | None:
         try:
             result = await self.provider.chat(
                 messages=[Message.user(f"<transcript>\n{render(head)}\n</transcript>")],
-                tools=[],  
+                tools=[],
                 system_prompt=SUMMARY_SYSTEM,
             )
             return result.message.text.strip()[:SUMMARY_CHARS] or None

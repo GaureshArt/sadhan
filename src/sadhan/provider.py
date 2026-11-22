@@ -4,6 +4,7 @@ from logging import getLogger
 from typing import Any
 from uuid import uuid4
 
+import litellm
 from litellm import acompletion, stream_chunk_builder, token_counter
 from pydantic import BaseModel
 

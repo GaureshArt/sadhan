@@ -70,7 +70,8 @@ class ContextCompacted(Event):
     before_tokens: int = 0
     after_tokens: int = 0
     replaced_messages: int = 0
-    fallback: bool = False  
+    fallback: bool = False
+
 
 Handler = Callable[[Event], None]
 
