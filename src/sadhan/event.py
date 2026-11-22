@@ -65,6 +65,13 @@ class GaugeReported(Event):
     context_window: int = 0
 
 
+class ContextCompacted(Event):
+    type: Literal["context_compacted"] = "context_compacted"
+    before_tokens: int = 0
+    after_tokens: int = 0
+    replaced_messages: int = 0
+    fallback: bool = False  
+
 Handler = Callable[[Event], None]
 
 

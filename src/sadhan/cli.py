@@ -1,4 +1,5 @@
 from .event import (
+    ContextCompacted,
     ErrorOccurred,
     Event,
     GaugeReported,
@@ -45,3 +46,6 @@ class CliRenderer:
         elif isinstance(event, GaugeReported):
             if event.context_tokens * 2 >= event.context_window:
                 print(f"[context {event.context_tokens:,} / {event.context_window:,} tokens]")
+        elif isinstance(event, ContextCompacted):
+            kind = "truncated" if event.fallback else "summarized"
+            print(f"[context {kind}: {event.before_tokens:,} -> {event.after_tokens:,} tokens, {event.replaced_messages} messages replaced]")

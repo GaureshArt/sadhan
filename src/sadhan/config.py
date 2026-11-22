@@ -24,3 +24,4 @@ class Config(BaseModel):
     max_output_chars: int = Field(10_000, gt=1000)
     system_prompt: str | None = system_prompt
     context_window: int | None = None
+    compact_at: float = Field(0.8, gt=0, le=1)
