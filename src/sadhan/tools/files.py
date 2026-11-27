@@ -1,0 +1,189 @@
+import asyncio
+import errno
+import os
+import secrets
+import stat
+from contextlib import ExitStack, contextmanager, suppress
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..plugins import PluginHost
+from .base import Tool
+
+MAX_BYTES = 256 * 1024
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+PROTECTED = {".git", ".sadhan"}
+
+
+class FileParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(
+        min_length=1,
+        description="Project-relative path such as src/main.py. No leading slash, './', '..', or symlinks.",
+    )
+
+
+class ReadParams(FileParams):
+    offset: int = Field(default=0, ge=0, description="Character offset. Start at 0, then use next_offset.")
+
+
+class WriteParams(FileParams):
+    content: str = Field(max_length=MAX_BYTES, description="Complete text for the new file.")
+
+
+class EditParams(FileParams):
+    old_text: str = Field(min_length=1, max_length=MAX_BYTES, description="Exact text that occurs once.")
+    new_text: str = Field(max_length=MAX_BYTES, description="Replacement text. Use an empty string to delete the match.")
+
+
+@contextmanager
+def open_parent(root: Path, path: str):
+    parts = path.split("/")
+    if any(part in {"", ".", ".."} for part in parts) or "\0" in path:
+        raise ValueError("Use a project-relative path such as src/main.py.")
+    if any(part in PROTECTED for part in parts):
+        raise ValueError("The .git and .sadhan directories are protected.")
+
+    with ExitStack() as stack:
+        directory = os.open(root, DIR_FLAGS)
+        stack.callback(os.close, directory)
+        for part in parts[:-1]:
+            directory = os.open(part, DIR_FLAGS, dir_fd=directory)
+            stack.callback(os.close, directory)
+        yield directory, parts[-1]
+
+
+def read_text(directory: int, name: str) -> tuple[str, os.stat_result]:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(name, flags, dir_fd=directory)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Choose a regular file with a single hard link.")
+        if info.st_size > MAX_BYTES:
+            raise ValueError(f"File exceeds the {MAX_BYTES}-byte limit.")
+        data = stream.read(MAX_BYTES + 1)
+
+    if len(data) > MAX_BYTES:
+        raise ValueError(f"File exceeds the {MAX_BYTES}-byte limit.")
+    if b"\0" in data:
+        raise ValueError("File contains NUL bytes. Choose a UTF-8 text file.")
+    try:
+        return data.decode("utf-8"), info
+    except UnicodeDecodeError:
+        raise ValueError("File is not valid UTF-8.") from None
+
+
+def version(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def save_text(directory: int, name: str, text: str, original: os.stat_result | None = None) -> None:
+    data = text.encode("utf-8")
+    if len(data) > MAX_BYTES or b"\0" in data:
+        raise ValueError(f"Output must be UTF-8 text without NUL bytes, at most {MAX_BYTES} bytes.")
+
+    temp = f".sadhan-tmp-{secrets.token_hex(16)}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    
+    fd = os.open(temp, flags, 0o666 if original is None else 0o600, dir_fd=directory)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            if original is not None:
+                os.fchmod(stream.fileno(), original.st_mode & 0o777)
+
+        if original is None:
+            os.link(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+        else:
+            current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            if version(current) != version(original):
+                raise ValueError("File changed during the edit. Read it again.")
+            os.replace(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(temp, dir_fd=directory)
+
+
+class FileTool(Tool):
+    def __init__(self, root: Path):
+        self.root = root
+
+    async def run(self, args):
+        return await asyncio.to_thread(self._run_sync, args)
+
+    def _run_sync(self, args):
+        try:
+            with open_parent(self.root, args.path) as (directory, name):
+                return self.execute(directory, name, args)
+        except FileExistsError:
+            raise ValueError("File already exists. Read it and use edit_file.") from None
+        except FileNotFoundError:
+            raise ValueError(f"File or parent directory does not exist: {args.path}") from None
+        except PermissionError:
+            raise ValueError(f"Permission denied: {args.path}") from None
+        except OSError as exc:
+            if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+                raise ValueError("Use real directories for parent components. Symlinks are unsupported.") from None
+            raise ValueError(f"{args.path}: {exc.strerror}") from None
+
+    def execute(self, directory, name, args):
+        raise NotImplementedError
+
+
+class ReadFile(FileTool):
+    name = "read_file"
+    description = "Read exact UTF-8 text. The first response line gives next_offset or end; the remaining text is file content."
+    params = ReadParams
+
+    def __init__(self, root: Path, page_chars: int):
+        super().__init__(root)
+        self.page_chars = page_chars
+
+    def execute(self, directory, name, args):
+        text, _ = read_text(directory, name)
+        if args.offset > len(text):
+            raise ValueError("Offset exceeds the file length. Start again at offset 0.")
+        end = min(args.offset + self.page_chars, len(text))
+        next_offset = str(end) if end < len(text) else "end"
+        return f"next_offset={next_offset}\n{text[args.offset:end]}"
+
+
+class WriteFile(FileTool):
+    name = "write_file"
+    description = "Create a new UTF-8 file at a project-relative path. Its parent must already exist. Fails if the file exists."
+    params = WriteParams
+
+    def execute(self, directory, name, args):
+        save_text(directory, name, args.content)
+        return f"Created {args.path}"
+
+
+class EditFile(FileTool):
+    name = "edit_file"
+    description = "Replace one exact match in an existing UTF-8 file. Read it first and include enough context for a unique match."
+    params = EditParams
+
+    def execute(self, directory, name, args):
+        text, original = read_text(directory, name)
+        start = text.find(args.old_text)
+        if start < 0:
+            raise ValueError("Exact text missing. Read the file again and check whitespace.")
+        if text.find(args.old_text, start + 1) >= 0:
+            raise ValueError("Multiple matches. Include more surrounding text.")
+        if args.old_text == args.new_text:
+            return f"Already identical: {args.path}"
+
+        end = start + len(args.old_text)
+        save_text(directory, name, text[:start] + args.new_text + text[end:], original)
+        return f"Edited {args.path}"
+
+
+def register(host: PluginHost) -> None:
+    root = host.config.working_dir
+    host.add_tool(ReadFile(root, page_chars=host.config.max_output_chars - 32))
+    host.add_tool(EditFile(root))
+    host.add_tool(WriteFile(root))
