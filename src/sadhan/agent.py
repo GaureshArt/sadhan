@@ -1,3 +1,5 @@
+from litellm.exceptions import AuthenticationError
+
 from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
 from .messages import Message, ToolResultBlock
 from .state import State
@@ -92,6 +94,12 @@ class Agent:
                 self._is_step_tool_failed = False
                 if failed:
                     raise Exception("Tool Called Failed. Trying again.")
+            except AuthenticationError:
+                self.state.record_error()
+                self.state.status = "error"
+                self.bus.emit(ErrorOccurred(error="Provider authentication failed. Check your credentials and restart Sadhan."))
+                self.bus.emit(RunFinished(status="error"))
+                return None
             except Exception as exc:
                 self.state.record_error()
                 self.bus.emit(ErrorOccurred(error=str(exc)))

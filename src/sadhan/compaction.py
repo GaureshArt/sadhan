@@ -2,6 +2,7 @@ import json
 import logging
 
 import litellm
+from litellm.exceptions import AuthenticationError
 
 from .config import Config
 from .event import ContextCompacted, EventBus, GaugeReported
@@ -116,6 +117,8 @@ class Compactor:
                 system_prompt=SUMMARY_SYSTEM,
             )
             return result.message.text.strip()[:SUMMARY_CHARS] or None
+        except AuthenticationError:
+            raise
         except Exception:
             logger.exception("summarizer failed; truncating instead")
             return None
