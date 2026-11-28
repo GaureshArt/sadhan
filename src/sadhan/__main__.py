@@ -15,6 +15,7 @@ from .sessions import SessionRecorder, latest_session_name, load_messages
 from .skills import list_skills, load_skill
 from .tools.bash import BashTool
 from .tools.files import register as register_files
+from .tools.skills import register as register_skills
 from .tools.web import register as register_web
 
 MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"
@@ -77,6 +78,7 @@ async def amain(
     bus = EventBus()
     host = PluginHost(config=config, bus=bus)
     BashTool.register(host)
+    register_skills(host)
     if files:
         register_files(host)
     if web:
@@ -140,6 +142,7 @@ def main() -> None:
                 files=not args.no_files,
             )
         )
+
 
 if __name__ == "__main__":
     main()

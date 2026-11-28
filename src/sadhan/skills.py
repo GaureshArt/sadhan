@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 import stat
@@ -7,6 +8,9 @@ from pathlib import Path
 MAX_SKILL_BYTES = 16 * 1024
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+HEADER = re.compile(r"\A---\r?\ndescription:[ \t]*([^\r\n]*)\r?\n---(?:\r?\n|\Z)")
+MAX_ADVERTISED = 32
+logger = logging.getLogger(__name__)
 
 
 def _valid_name(name: str) -> bool:
@@ -46,7 +50,7 @@ def list_skills(root: Path) -> list[str]:
     return sorted(names)
 
 
-def load_skill(root: Path, name: str) -> str:
+def read_skill(root: Path, name: str) -> tuple[str | None, str]:
     if not _valid_name(name):
         raise ValueError("Invalid skill name. Use /skills to list project skills.")
     try:
@@ -71,4 +75,37 @@ def load_skill(root: Path, name: str) -> str:
         raise ValueError("SKILL.md must contain valid UTF-8 text.") from None
     if not text.strip() or "\0" in text:
         raise ValueError("SKILL.md must contain nonempty text without NUL bytes.")
-    return text
+    header = HEADER.match(text)
+    if header is None:
+        return None, text
+    description = header[1].strip()
+    if not (1 <= len(description) <= 200 and description.isprintable()):
+        raise ValueError("Use a printable skill description of 1–200 characters.")
+    body = text[header.end() :]
+    if not body.strip():
+        raise ValueError("Add skill instructions after the description.")
+    return description, body
+
+
+def load_skill(root: Path, name: str) -> str:
+    return read_skill(root, name)[1]
+
+
+def skill_catalog(root: Path) -> dict[str, str]:
+    catalog = {}
+    try:
+        names = list_skills(root)
+    except OSError as exc:
+        logger.warning("Could not list project skills: %s", exc)
+        return catalog
+    for name in names:
+        try:
+            description, _ = read_skill(root, name)
+        except (OSError, ValueError) as exc:
+            logger.warning("Skipping skill %s: %s", name, exc)
+            continue
+        if description is not None:
+            catalog[name] = description
+            if len(catalog) == MAX_ADVERTISED:
+                break
+    return catalog
