@@ -41,6 +41,16 @@ class ErrorOccurred(Event):
     error: str = Field(..., min_length=1)
 
 
+class SkillsListed(Event):
+    type: Literal["skills_listed"] = "skills_listed"
+    names: tuple[str, ...]
+
+
+class SkillInvoked(Event):
+    type: Literal["skill_invoked"] = "skill_invoked"
+    name: str
+
+
 class TextDelta(Event):
     type: Literal["text_delta"] = "text_delta"
     delta: str

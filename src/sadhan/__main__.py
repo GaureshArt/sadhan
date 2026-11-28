@@ -7,14 +7,15 @@ from .agent import Agent
 from .cli import CliRenderer
 from .compaction import Compactor
 from .config import Config
-from .event import EventBus
+from .event import ErrorOccurred, EventBus, SkillInvoked, SkillsListed
 from .messages import Message
 from .plugins import PluginHost, load_plugins
 from .provider import LiteLLMProvider
 from .sessions import SessionRecorder, latest_session_name, load_messages
+from .skills import list_skills, load_skill
 from .tools.bash import BashTool
-from .tools.web import register as register_web
 from .tools.files import register as register_files
+from .tools.web import register as register_web
 
 MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"
 PROMPT = "sadhan> "
@@ -31,6 +32,28 @@ async def repl(agent) -> None:
         query = query.strip()
         if not query:
             continue
+
+        if query.startswith("/"):
+            parts = query.split(maxsplit=1)
+            name = parts[0][1:]
+            request = parts[1] if len(parts) == 2 else ""
+            root = agent.config.working_dir
+            try:
+                if name == "skills":
+                    if request:
+                        raise ValueError("The /skills command takes no arguments.")
+                    names = await asyncio.to_thread(list_skills, root)
+                    agent.bus.emit(SkillsListed(names=tuple(names)))
+                    continue
+                instructions = await asyncio.to_thread(load_skill, root, name)
+            except (OSError, ValueError) as exc:
+                agent.bus.emit(ErrorOccurred(error=f"Skill error: {exc}"))
+                continue
+
+            agent.bus.emit(SkillInvoked(name=name))
+            query = f"Invoked project skill: /{name}\n\nSkill instructions:\n{instructions}"
+            if request:
+                query += f"\n\nUser request:\n{request}"
 
         agent.state.step = 0
         agent.state.consecutive_errors = 0

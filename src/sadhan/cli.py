@@ -4,6 +4,8 @@ from .event import (
     Event,
     GaugeReported,
     RunFinished,
+    SkillInvoked,
+    SkillsListed,
     StepStarted,
     TextDelta,
     TokenUsageReported,
@@ -38,6 +40,10 @@ class CliRenderer:
                 print(f"Run {event.status}.")
         elif isinstance(event, ErrorOccurred):
             print(f"Error: {event.error}")
+        elif isinstance(event, SkillsListed):
+            print("\n".join(f"/{name}" for name in event.names) or "No project skills installed.")
+        elif isinstance(event, SkillInvoked):
+            print(f"Using skill /{event.name}")
         elif isinstance(event, TokenUsageReported):
             print(
                 f"Tokens IN:{event.prompt_tokens} / OUT: {event.completion_tokens} | "
