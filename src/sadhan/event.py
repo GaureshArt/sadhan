@@ -41,6 +41,10 @@ class ErrorOccurred(Event):
     error: str = Field(..., min_length=1)
 
 
+class ProjectPluginsSkipped(Event):
+    type: Literal["project_plugins_skipped"] = "project_plugins_skipped"
+
+
 class SkillsListed(Event):
     type: Literal["skills_listed"] = "skills_listed"
     names: tuple[str, ...]

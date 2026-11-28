@@ -3,6 +3,7 @@ from .event import (
     ErrorOccurred,
     Event,
     GaugeReported,
+    ProjectPluginsSkipped,
     RunFinished,
     SkillInvoked,
     SkillsListed,
@@ -40,6 +41,8 @@ class CliRenderer:
                 print(f"Run {event.status}.")
         elif isinstance(event, ErrorOccurred):
             print(f"Error: {event.error}")
+        elif isinstance(event, ProjectPluginsSkipped):
+            print("Project Python plugins skipped. Start Sadhan with --allow-project-plugins to load them if you trust this project.")
         elif isinstance(event, SkillsListed):
             print("\n".join(f"/{name}" for name in event.names) or "No project skills installed.")
         elif isinstance(event, SkillInvoked):

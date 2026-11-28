@@ -7,7 +7,8 @@ from .agent import Agent
 from .cli import CliRenderer
 from .compaction import Compactor
 from .config import Config
-from .event import ErrorOccurred, EventBus, SkillInvoked, SkillsListed
+from .event import ErrorOccurred, EventBus, ProjectPluginsSkipped, SkillInvoked, SkillsListed
+from .hooks.bash_approval import register as register_bash_approval
 from .messages import Message
 from .plugins import PluginHost, load_plugins
 from .provider import LiteLLMProvider
@@ -71,21 +72,29 @@ async def amain(
     context_window: int | None = None,
     web: bool = True,
     files: bool = True,
+    allow_project_plugins: bool = False,
 ) -> None:
     config = Config(model=model, api_base=api_base, working_dir=workdir, context_window=context_window)
     session_dir = workdir / ".sadhan" / "sessions"
 
     bus = EventBus()
+    bus.subscribe(CliRenderer().handle)
     host = PluginHost(config=config, bus=bus)
     BashTool.register(host)
+    register_bash_approval(host)
     register_skills(host)
     if files:
         register_files(host)
     if web:
         register_web(host)
-    load_plugins(Path.home() / ".sadhan" / "plugins", host)
-    load_plugins(workdir / ".sadhan" / "plugins", host)
-    bus.subscribe(CliRenderer().handle)
+    personal_plugins = Path.home() / ".sadhan" / "plugins"
+    project_plugins = workdir / ".sadhan" / "plugins"
+    load_plugins(personal_plugins, host)
+    if project_plugins != personal_plugins:
+        if allow_project_plugins:
+            load_plugins(project_plugins, host)
+        elif any(path.is_file() for path in project_plugins.glob("*.py")):
+            bus.emit(ProjectPluginsSkipped())
     history: list[Message] = []
     name: str | None = None
     if resume:
@@ -124,6 +133,7 @@ def main() -> None:
     parser.add_argument("--context-window", type=int)
     parser.add_argument("--no-web", action="store_true", help="disable web_search and web_fetch")
     parser.add_argument("--no-files", action="store_true", help="disable read_file, edit_file and write_file")
+    parser.add_argument("--allow-project-plugins", action="store_true", help="load trusted Python plugins from this project's .sadhan/plugins/")
 
     args = parser.parse_args()
 
@@ -140,6 +150,7 @@ def main() -> None:
                 context_window=args.context_window,
                 web=not args.no_web,
                 files=not args.no_files,
+                allow_project_plugins=args.allow_project_plugins,
             )
         )
 
