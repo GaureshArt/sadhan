@@ -21,7 +21,7 @@ def _classify(cmd: str) -> str | None:
     return None
 
 
-def register(host):
+def register(host, *, interactive: bool = True):
     """Hook contract: async fn(ToolUseBlock) -> str | None. Approval = y/N prompt for flagged bash."""
 
     async def bash_approval(call):
@@ -33,6 +33,8 @@ def register(host):
         if category is None:
             return None
 
+        if not interactive:
+            return "Approval required. One-shot mode cannot prompt for Bash approval."
         if not sys.stdin.isatty():
             return "approval required; stdin is not a terminal (auto-denied)"
 

@@ -1,6 +1,5 @@
 import argparse
 import asyncio
-from contextlib import suppress
 from pathlib import Path
 
 from .agent import Agent
@@ -23,6 +22,36 @@ MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"
 PROMPT = "sadhan> "
 
 
+async def run_prompt(agent: Agent, query: str) -> int:
+    if query.startswith("/"):
+        parts = query.split(maxsplit=1)
+        name = parts[0][1:]
+        request = parts[1] if len(parts) == 2 else ""
+        root = agent.config.working_dir
+        try:
+            if name == "skills":
+                if request:
+                    raise ValueError("The /skills command takes no arguments.")
+                names = await asyncio.to_thread(list_skills, root)
+                agent.bus.emit(SkillsListed(names=tuple(names)))
+                return 0
+            instructions = await asyncio.to_thread(load_skill, root, name)
+        except (OSError, ValueError) as exc:
+            agent.bus.emit(ErrorOccurred(error=f"Skill error: {exc}"))
+            return 1
+
+        agent.bus.emit(SkillInvoked(name=name))
+        query = f"Invoked project skill: /{name}\n\nSkill instructions:\n{instructions}"
+        if request:
+            query += f"\n\nUser request:\n{request}"
+
+    agent.state.step = 0
+    agent.state.consecutive_errors = 0
+
+    reply = await agent.run(query)
+    return 0 if reply is not None else 1
+
+
 async def repl(agent) -> None:
     while True:
         try:
@@ -32,35 +61,8 @@ async def repl(agent) -> None:
             return
 
         query = query.strip()
-        if not query:
-            continue
-
-        if query.startswith("/"):
-            parts = query.split(maxsplit=1)
-            name = parts[0][1:]
-            request = parts[1] if len(parts) == 2 else ""
-            root = agent.config.working_dir
-            try:
-                if name == "skills":
-                    if request:
-                        raise ValueError("The /skills command takes no arguments.")
-                    names = await asyncio.to_thread(list_skills, root)
-                    agent.bus.emit(SkillsListed(names=tuple(names)))
-                    continue
-                instructions = await asyncio.to_thread(load_skill, root, name)
-            except (OSError, ValueError) as exc:
-                agent.bus.emit(ErrorOccurred(error=f"Skill error: {exc}"))
-                continue
-
-            agent.bus.emit(SkillInvoked(name=name))
-            query = f"Invoked project skill: /{name}\n\nSkill instructions:\n{instructions}"
-            if request:
-                query += f"\n\nUser request:\n{request}"
-
-        agent.state.step = 0
-        agent.state.consecutive_errors = 0
-
-        await agent.run(query)
+        if query:
+            await run_prompt(agent, query)
 
 
 async def amain(
@@ -73,7 +75,8 @@ async def amain(
     web: bool = True,
     files: bool = True,
     allow_project_plugins: bool = False,
-) -> None:
+    prompt: str | None = None,
+) -> int:
     config = Config(model=model, api_base=api_base, working_dir=workdir, context_window=context_window)
     session_dir = workdir / ".sadhan" / "sessions"
 
@@ -81,7 +84,7 @@ async def amain(
     bus.subscribe(CliRenderer().handle)
     host = PluginHost(config=config, bus=bus)
     BashTool.register(host)
-    register_bash_approval(host)
+    register_bash_approval(host, interactive=prompt is None)
     register_skills(host)
     if files:
         register_files(host)
@@ -117,13 +120,17 @@ async def amain(
     bus.subscribe(recorder.handle)
     agent = Agent(provider=provider, config=config, tools=host.tools, bus=bus, hooks=host.before_tool_hooks, history=history, compactor=compactor)
     try:
+        if prompt is not None:
+            return await run_prompt(agent, prompt)
         await repl(agent)
+        return 0
     finally:
         await host.tools.close()
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(prog="sadhan")
+    parser.add_argument("prompt", nargs="?", help="run a single quoted prompt and exit")
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--api-base")
     parser.add_argument("--cwd", type=Path, default=Path.cwd())
@@ -139,8 +146,11 @@ def main() -> None:
 
     if not args.cwd.is_dir():
         parser.error(f"--cwd: {args.cwd} is not a directory")
-    with suppress(KeyboardInterrupt):
-        asyncio.run(
+    prompt = args.prompt.strip() if args.prompt is not None else None
+    if prompt == "":
+        parser.error("the prompt must contain text")
+    try:
+        return asyncio.run(
             amain(
                 args.model,
                 args.api_base,
@@ -151,9 +161,12 @@ def main() -> None:
                 web=not args.no_web,
                 files=not args.no_files,
                 allow_project_plugins=args.allow_project_plugins,
+                prompt=prompt,
             )
         )
+    except KeyboardInterrupt:
+        return 130
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
