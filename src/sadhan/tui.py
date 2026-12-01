@@ -22,6 +22,9 @@ from .event import (
     ProjectPluginsSkipped,
     ReasoningDelta,
     RunFinished,
+    SessionOpened,
+    SessionRenamed,
+    SessionsListed,
     SkillInvoked,
     SkillsListed,
     StepStarted,
@@ -32,6 +35,7 @@ from .event import (
 from .mentions import suggest_path
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
+from .session_picker import SessionPicker
 from .skills import read_skill
 
 WORDMARK = """                  █  █
@@ -234,6 +238,19 @@ class TerminalUI(App):
     def handle(self, event):
         if isinstance(event, ProjectPluginsSkipped):
             self.notice("Project plugins skipped. Use --allow-project-plugins to enable trusted plugins.")
+        elif isinstance(event, SessionsListed):
+            self.push_screen(SessionPicker(event), self.run_selection)
+        elif isinstance(event, SessionOpened):
+            self.log_view.remove_children()
+            self.context = ""
+            self.reply = self.thinking = None
+            self.reply_text = self.reasoning_text = ""
+            self.tools.clear()
+            self.notice(f"Opened {event.name}")
+            for message in event.messages:
+                self.replay(message)
+        elif isinstance(event, SessionRenamed):
+            self.notice(f"Renamed {event.name} to {event.title}")
         elif isinstance(event, ModelsListed):
             self.push_screen(ModelPicker(event), self.select_model)
         elif isinstance(event, ModelChanged):
@@ -291,8 +308,12 @@ class TerminalUI(App):
     def select_model(self, selection):
         if selection:
             name, effort = selection
+            self.run_selection(f"/models {name} {effort}")
+
+    def run_selection(self, command):
+        if command:
             self.busy = True
-            self.execute(f"/models {name} {effort}")
+            self.execute(command)
         self.input_box.focus()
 
     def insert_skill(self, name):
@@ -307,7 +328,7 @@ class TerminalUI(App):
         if not query or self.busy:
             return
         self.input_box.value = ""
-        if query not in ("/", "/skills", "/models"):
+        if query not in ("/", "/skills", "/models", "/sessions"):
             self.line(f"›  {query}", "request")
         self.busy = True
         self.activity = "Working"

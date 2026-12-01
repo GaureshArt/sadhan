@@ -45,6 +45,24 @@ class ProjectPluginsSkipped(Event):
     type: Literal["project_plugins_skipped"] = "project_plugins_skipped"
 
 
+class SessionsListed(Event):
+    type: Literal["sessions_listed"] = "sessions_listed"
+    titles: dict[str, str]
+    active: str
+
+
+class SessionOpened(Event):
+    type: Literal["session_opened"] = "session_opened"
+    name: str
+    messages: list[Message]
+
+
+class SessionRenamed(Event):
+    type: Literal["session_renamed"] = "session_renamed"
+    name: str
+    title: str
+
+
 class SkillsListed(Event):
     type: Literal["skills_listed"] = "skills_listed"
     names: tuple[str, ...]

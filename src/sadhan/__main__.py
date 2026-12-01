@@ -15,7 +15,7 @@ from .messages import Message
 from .models import models_command
 from .plugins import PluginHost, load_plugins
 from .provider import LiteLLMProvider
-from .sessions import SessionRecorder, latest_session_name, load_messages
+from .sessions import SessionRecorder, latest_session_name, load_messages, sessions_command, validate_id
 from .skills import list_skills, load_skill
 from .tools.bash import BashTool
 from .tools.files import register as register_files
@@ -34,6 +34,9 @@ async def run_prompt(agent: Agent, query: str) -> int:
         request = parts[1] if len(parts) == 2 else ""
         root = agent.config.working_dir
         try:
+            if name == "sessions":
+                await sessions_command(agent, request)
+                return 0
             if name == "models":
                 await models_command(agent, request)
                 return 0
@@ -45,7 +48,7 @@ async def run_prompt(agent: Agent, query: str) -> int:
                 return 0
             instructions = await asyncio.to_thread(load_skill, root, name)
         except (OSError, ValueError) as exc:
-            agent.bus.emit(ErrorOccurred(error=str(exc) if name == "models" else f"Skill error: {exc}"))
+            agent.bus.emit(ErrorOccurred(error=str(exc) if name in {"models", "sessions"} else f"Skill error: {exc}"))
             return 1
 
         agent.bus.emit(SkillInvoked(name=name))
@@ -121,7 +124,10 @@ async def amain(
     history: list[Message] = []
     name: str | None = None
     if resume:
-        name = resume.removesuffix(".jsonl")
+        try:
+            name = validate_id(resume.removesuffix(".jsonl"))
+        except ValueError as exc:
+            raise SystemExit(f"Sadhan: {exc}") from None
         session_path = session_dir / f"{name}.jsonl"
         if not session_path.exists():
             raise SystemExit(f"Sadhan: No such session: {session_path}")
@@ -142,6 +148,7 @@ async def amain(
     recorder = SessionRecorder(session_dir, name=name)
     bus.subscribe(recorder.handle)
     agent = Agent(provider=provider, config=config, tools=host.tools, bus=bus, hooks=host.before_tool_hooks, history=history, compactor=compactor)
+    agent.recorder = recorder
     try:
         if prompt is not None:
             return await run_prompt(agent, prompt)

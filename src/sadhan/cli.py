@@ -7,6 +7,9 @@ from .event import (
     ModelsListed,
     ProjectPluginsSkipped,
     RunFinished,
+    SessionOpened,
+    SessionRenamed,
+    SessionsListed,
     SkillInvoked,
     SkillsListed,
     StepStarted,
@@ -45,6 +48,14 @@ class CliRenderer:
             print(f"Error: {event.error}")
         elif isinstance(event, ProjectPluginsSkipped):
             print("Project Python plugins skipped. Start Sadhan with --allow-project-plugins to load them if you trust this project.")
+        elif isinstance(event, SessionsListed):
+            for name, title in event.titles.items():
+                print(f"{'*' if name == event.active else ' '} {name}  {title}")
+            print("Use /sessions open ID or /sessions rename ID NEW TITLE.")
+        elif isinstance(event, SessionOpened):
+            print(f"Opened {event.name} ({len(event.messages)} messages)")
+        elif isinstance(event, SessionRenamed):
+            print(f"Renamed {event.name} to {event.title}")
         elif isinstance(event, ModelsListed):
             print(event.source)
             for model, levels in event.models.items():
