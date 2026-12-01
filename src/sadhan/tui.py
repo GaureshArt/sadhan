@@ -1,0 +1,278 @@
+import asyncio
+import re
+from functools import partial
+from pathlib import Path
+
+from rich.markup import escape
+from rich.text import Text
+from textual import on, work
+from textual.app import App, ComposeResult
+from textual.containers import Container, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Collapsible, Input, OptionList, Static
+
+from .event import (
+    ContextCompacted,
+    ErrorOccurred,
+    GaugeReported,
+    MessageCommitted,
+    ProjectPluginsSkipped,
+    RunFinished,
+    SkillInvoked,
+    SkillsListed,
+    StepStarted,
+    TextDelta,
+    ToolFinished,
+    ToolStarted,
+)
+from .messages import TextBlock, ToolResultBlock, ToolUseBlock
+from .skills import read_skill
+
+WORDMARK = """                  █  █
+▄▀▀▀▀   ▀▀▀▄  ▄▀▀▀█  █▀▀▀▄   ▀▀▀▄  █▀▀▀▄
+ ▀▀▀▄  ▄▀▀▀█  █   █  █   █  ▄▀▀▀█  █   █
+▀▀▀▀    ▀▀▀▀   ▀▀▀▀  ▀   ▀   ▀▀▀▀  ▀   ▀"""
+SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+CONTROLS = {i: "�" for i in (*range(32), *range(127, 160)) if i not in (9, 10)}
+
+
+def plain(value: str) -> str:
+    return value.translate(CONTROLS)
+
+
+class Approval(ModalScreen[bool]):
+    BINDINGS = [("y", "allow", "Allow"), ("n,escape,enter", "deny", "Deny")]
+
+    def __init__(self, category, command):
+        super().__init__()
+        self.category = category
+        self.command = command
+
+    def compose(self) -> ComposeResult:
+        yield Static(f"Allow Bash · {self.category}", markup=False, classes="heading")
+        with VerticalScroll():
+            yield Static(ascii(self.command)[1:-1], markup=False)
+        yield Static("y allow once   ·   n / esc deny", classes="hint")
+
+    def action_allow(self):
+        self.dismiss(True)
+
+    def action_deny(self):
+        self.dismiss(False)
+
+
+class SkillPicker(ModalScreen[str | None]):
+    BINDINGS = [("escape", "close", "Close")]
+
+    def __init__(self, root, names):
+        super().__init__()
+        self.root = root
+        self.names = names
+
+    def compose(self) -> ComposeResult:
+        yield Static("/skills", classes="heading")
+        yield OptionList(*(f"/{name}" for name in self.names), markup=False)
+        yield Static("", id="preview", markup=False)
+        yield Static("↑ ↓ select   ·   enter insert   ·   esc close", classes="hint")
+
+    @on(OptionList.OptionHighlighted)
+    async def preview_skill(self, event):
+        name = self.names[event.option_index]
+        try:
+            description, body = await asyncio.to_thread(read_skill, self.root, name)
+            preview = description or body.strip().splitlines()[0]
+        except (OSError, ValueError) as exc:
+            preview = str(exc)
+        self.query_one("#preview", Static).update(plain(f".sadhan/skills/{name}/SKILL.md\n{preview[:240]}"))
+
+    @on(OptionList.OptionSelected)
+    def select_skill(self, event):
+        self.dismiss(self.names[event.option_index])
+
+    def action_close(self):
+        self.dismiss(None)
+
+
+class TerminalUI(App):
+    CSS_PATH = "tui.tcss"
+    BINDINGS = [("ctrl+d,ctrl+q", "quit", "Quit")]
+    ENABLE_COMMAND_PALETTE = False
+
+    def __init__(self, root: Path, model: str):
+        super().__init__()
+        self.root = root
+        self.model = model
+        self.busy = False
+        self.activity = ""
+        self.frame = 0
+        self.context = ""
+        self.reply = None
+        self.reply_text = ""
+        self.tools = {}
+        self.notices = []
+
+    async def interact(self, agent, run_prompt):
+        self.submit_prompt = partial(run_prompt, agent)
+        self.history = list(agent.state.messages)
+        await self.run_async()
+
+    async def approve(self, category, command):
+        return await self.push_screen_wait(Approval(category, command))
+
+    def compose(self) -> ComposeResult:
+        self.header = Static(plain(f"▟  {self.root}"), markup=False, id="header")
+        self.log_view = VerticalScroll(id="transcript")
+        self.input_box = Input(placeholder="Ask about this project", id="prompt")
+        self.status = Static("", markup=False, id="activity")
+        self.footer_info = Static("", markup=False, classes="hint")
+        yield self.header
+        yield self.log_view
+        with Container(id="entry"):
+            yield Static(WORDMARK, id="wordmark", markup=False)
+            yield Static(plain(str(self.root)), id="location", markup=False)
+            yield self.status
+            yield self.input_box
+            yield self.footer_info
+
+    def on_mount(self):
+        self.home_screen = self.screen
+        self.home_screen.add_class("welcome")
+        self.set_interval(0.12, self.tick)
+        if self.history:
+            self.show_session()
+            for message in self.history:
+                self.replay(message)
+        for notice in self.notices:
+            self.notice(notice)
+        self.input_box.focus()
+
+    def show_session(self):
+        self.home_screen.remove_class("welcome")
+        self.input_box.placeholder = "Add a follow-up"
+        self.footer_info.update(plain(self.model + self.context))
+
+    def append(self, widget):
+        self.show_session()
+        follow = self.log_view.is_vertical_scroll_end
+        self.log_view.mount(widget)
+        if follow:
+            self.log_view.scroll_end(animate=False)
+
+    def line(self, text, kind="note"):
+        self.append(Static(plain(text), classes=kind, markup=False))
+
+    def notice(self, text):
+        if self.is_running and hasattr(self, "home_screen"):
+            self.line(f"◇  {text}")
+        else:
+            self.notices.append(text)
+
+    def replay(self, message):
+        for block in message.content:
+            if isinstance(block, ToolUseBlock):
+                self.start_tool(block)
+            elif isinstance(block, ToolResultBlock):
+                self.finish_tool(block)
+            elif isinstance(block, TextBlock):
+                if message.role == "user":
+                    self.line("›  " + block.text, "request")
+                else:
+                    self.line(block.text, "answer")
+
+    def start_tool(self, call):
+        argument = next((call.input[k] for k in ("path", "command", "name", "query", "url") if k in call.input), "")
+        title = plain(f"{call.name}   {argument}").replace("\n", " ")[:180]
+        output = Static("Waiting for result…", markup=False)
+        row = Collapsible(output, title="▣  " + escape(title), collapsed_symbol="›", expanded_symbol="⌄")
+        self.tools[call.id] = row, output, title, call.name
+        self.append(row)
+        self.activity = f"Running {call.name}"
+
+    def finish_tool(self, result):
+        entry = self.tools.pop(result.tool_use_id, None)
+        if entry:
+            row, output, title, name = entry
+            failed = result.is_error or (name == "bash" and re.search(r"\n\[exit code: -?[1-9]\d*\]\Z", result.content))
+            row.title = ("×  " if failed else "☒  ") + escape(title)
+            row.add_class("failed" if failed else "complete")
+            content = result.content
+            if len(content) > 12000:
+                content = content[:6000] + "\n… output shortened …\n" + content[-6000:]
+            output.update(plain(content) or "(no output)")
+            if failed:
+                row.collapsed = False
+        self.activity = "Working"
+
+    def tick(self):
+        if self.busy:
+            self.status.update(Text.assemble((SPINNER[self.frame % len(SPINNER)] + "  ", "#81baa4"), plain(self.activity)))
+            self.frame += 1
+
+    def handle(self, event):
+        if isinstance(event, ProjectPluginsSkipped):
+            self.notice("Project plugins skipped. Use --allow-project-plugins to enable trusted plugins.")
+        elif isinstance(event, TextDelta):
+            if self.reply is None:
+                self.reply = Static("", classes="answer", markup=False)
+                self.append(self.reply)
+            self.reply_text += event.delta
+            self.reply.update(plain(self.reply_text))
+            if self.log_view.is_vertical_scroll_end:
+                self.log_view.scroll_end(animate=False)
+        elif isinstance(event, MessageCommitted) and event.message.role == "assistant":
+            if self.reply is None and event.message.text:
+                self.line(event.message.text, "answer")
+            self.reply = None
+            self.reply_text = ""
+        elif isinstance(event, StepStarted):
+            self.activity = "Working"
+            self.reply = None
+            self.reply_text = ""
+        elif isinstance(event, ToolStarted):
+            self.start_tool(event.call)
+        elif isinstance(event, ToolFinished):
+            self.finish_tool(event.result)
+        elif isinstance(event, ErrorOccurred):
+            self.line("×  " + event.error, "failed")
+        elif isinstance(event, RunFinished) and event.status != "done":
+            self.notice(f"Run {event.status}")
+        elif isinstance(event, SkillInvoked):
+            self.notice(f"/{event.name} loaded")
+        elif isinstance(event, SkillsListed):
+            if event.names:
+                self.push_screen(SkillPicker(self.root, event.names), self.insert_skill)
+            else:
+                self.notice("No project skills installed.")
+        elif isinstance(event, GaugeReported) and event.context_window:
+            self.context = f"   ·   {event.context_tokens / event.context_window:.0%} context"
+            self.footer_info.update(plain(self.model + self.context))
+        elif isinstance(event, ContextCompacted):
+            self.notice(f"Context compacted · {event.before_tokens} → {event.after_tokens} tokens")
+
+    def insert_skill(self, name):
+        if name:
+            self.input_box.value = f"/{name} "
+            self.input_box.cursor_position = len(self.input_box.value)
+        self.input_box.focus()
+
+    @on(Input.Submitted, "#prompt")
+    def submit(self, event):
+        query = event.value.strip()
+        if not query or self.busy:
+            return
+        self.input_box.value = ""
+        if query not in ("/", "/skills"):
+            self.line(f"›  {query}", "request")
+        self.busy = True
+        self.activity = "Working"
+        self.execute("/skills" if query == "/" else query)
+
+    @work
+    async def execute(self, query):
+        try:
+            await self.submit_prompt(query)
+        except Exception as exc:
+            self.line(f"×  {exc}", "failed")
+        finally:
+            self.busy = False
+            self.status.update("")

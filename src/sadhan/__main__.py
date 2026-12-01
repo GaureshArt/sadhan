@@ -1,5 +1,7 @@
 import argparse
 import asyncio
+import os
+import sys
 from pathlib import Path
 
 from .agent import Agent
@@ -76,15 +78,21 @@ async def amain(
     files: bool = True,
     allow_project_plugins: bool = False,
     prompt: str | None = None,
+    plain: bool = False,
 ) -> int:
     config = Config(model=model, api_base=api_base, working_dir=workdir, context_window=context_window)
     session_dir = workdir / ".sadhan" / "sessions"
 
     bus = EventBus()
-    bus.subscribe(CliRenderer().handle)
+    tui = None
+    if prompt is None and not plain and sys.stdin.isatty() and sys.stdout.isatty() and os.environ.get("TERM") != "dumb":
+        from .tui import TerminalUI
+
+        tui = TerminalUI(workdir, model)
+    bus.subscribe((tui or CliRenderer()).handle)
     host = PluginHost(config=config, bus=bus)
     BashTool.register(host)
-    register_bash_approval(host, interactive=prompt is None)
+    register_bash_approval(host, interactive=prompt is None, confirm=tui.approve if tui else None)
     register_skills(host)
     if files:
         register_files(host)
@@ -106,14 +114,15 @@ async def amain(
         if not session_path.exists():
             raise SystemExit(f"Sadhan: No such session: {session_path}")
         history = load_messages(session_path)
-        print(f"Resumed {name} ({len(history)} Messages)")
     elif cont:
         try:
             name = latest_session_name(session_dir)
         except FileNotFoundError:
             raise SystemExit(f"Sadhan: No sessions in {session_dir} yet") from None
         history = load_messages(session_dir / f"{name}.jsonl")
-        print(f"Continued {name} ({len(history)} Messages)")
+    if name:
+        notify = tui.notice if tui else print
+        notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages)")
     provider = LiteLLMProvider(config.model, config.api_base)
     compactor = Compactor(provider, config, bus)
     recorder = SessionRecorder(session_dir, name=name)
@@ -122,7 +131,10 @@ async def amain(
     try:
         if prompt is not None:
             return await run_prompt(agent, prompt)
-        await repl(agent)
+        if tui:
+            await tui.interact(agent, run_prompt)
+        else:
+            await repl(agent)
         return 0
     finally:
         await host.tools.close()
@@ -134,6 +146,7 @@ def main() -> int:
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--api-base")
     parser.add_argument("--cwd", type=Path, default=Path.cwd())
+    parser.add_argument("--plain", action="store_true", help="use the plain interactive prompt")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--resume")
     group.add_argument("--continue", action="store_true", dest="cont")
@@ -162,6 +175,7 @@ def main() -> int:
                 files=not args.no_files,
                 allow_project_plugins=args.allow_project_plugins,
                 prompt=prompt,
+                plain=args.plain,
             )
         )
     except KeyboardInterrupt:
