@@ -55,6 +55,25 @@ class SkillInvoked(Event):
     name: str
 
 
+class ModelsListed(Event):
+    type: Literal["models_listed"] = "models_listed"
+    models: dict[str, list[str]]
+    active: str
+    effort: str
+    source: str
+
+
+class ModelChanged(Event):
+    type: Literal["model_changed"] = "model_changed"
+    model: str
+    effort: str
+
+
+class ReasoningDelta(Event):
+    type: Literal["reasoning_delta"] = "reasoning_delta"
+    delta: str
+
+
 class TextDelta(Event):
     type: Literal["text_delta"] = "text_delta"
     delta: str

@@ -8,9 +8,11 @@ from .agent import Agent
 from .cli import CliRenderer
 from .compaction import Compactor
 from .config import Config
-from .event import ErrorOccurred, EventBus, ProjectPluginsSkipped, SkillInvoked, SkillsListed
+from .event import ErrorOccurred, EventBus, ProjectPluginsSkipped, ReasoningDelta, SkillInvoked, SkillsListed
 from .hooks.bash_approval import register as register_bash_approval
+from .mentions import file_context
 from .messages import Message
+from .models import models_command
 from .plugins import PluginHost, load_plugins
 from .provider import LiteLLMProvider
 from .sessions import SessionRecorder, latest_session_name, load_messages
@@ -25,12 +27,16 @@ PROMPT = "sadhan> "
 
 
 async def run_prompt(agent: Agent, query: str) -> int:
+    user_query = query
     if query.startswith("/"):
         parts = query.split(maxsplit=1)
         name = parts[0][1:]
         request = parts[1] if len(parts) == 2 else ""
         root = agent.config.working_dir
         try:
+            if name == "models":
+                await models_command(agent, request)
+                return 0
             if name == "skills":
                 if request:
                     raise ValueError("The /skills command takes no arguments.")
@@ -39,13 +45,19 @@ async def run_prompt(agent: Agent, query: str) -> int:
                 return 0
             instructions = await asyncio.to_thread(load_skill, root, name)
         except (OSError, ValueError) as exc:
-            agent.bus.emit(ErrorOccurred(error=f"Skill error: {exc}"))
+            agent.bus.emit(ErrorOccurred(error=str(exc) if name == "models" else f"Skill error: {exc}"))
             return 1
 
         agent.bus.emit(SkillInvoked(name=name))
         query = f"Invoked project skill: /{name}\n\nSkill instructions:\n{instructions}"
         if request:
             query += f"\n\nUser request:\n{request}"
+
+    try:
+        query += await file_context(agent, user_query)
+    except Exception as exc:
+        agent.bus.emit(ErrorOccurred(error=f"File mention: {exc}"))
+        return 1
 
     agent.state.step = 0
     agent.state.consecutive_errors = 0
@@ -124,6 +136,8 @@ async def amain(
         notify = tui.notice if tui else print
         notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages)")
     provider = LiteLLMProvider(config.model, config.api_base)
+    if tui:
+        provider.on_reasoning = lambda delta: bus.emit(ReasoningDelta(delta=delta))
     compactor = Compactor(provider, config, bus)
     recorder = SessionRecorder(session_dir, name=name)
     bus.subscribe(recorder.handle)

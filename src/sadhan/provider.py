@@ -38,6 +38,9 @@ class Provider:
 class LiteLLMProvider(Provider):
     def __init__(self, model: str, api_base: str | None = None) -> None:
         self.model: str = model
+        self.catalog = None
+        self.effort = "default"
+        self.on_reasoning: TextCallback | None = None
         self.api_base: str | None = api_base or None
 
     def _assistant_to_wire(self, message: Message) -> dict:
@@ -119,11 +122,19 @@ class LiteLLMProvider(Provider):
             kwargs["api_base"] = self.api_base
         if tools:
             kwargs["tools"] = tools
-        kwargs["reasoning_effort"] = "none"
+        if self.effort != "default":
+            if self.model.startswith("openrouter/"):
+                kwargs["extra_body"] = {"reasoning": {"effort": self.effort}}
+            else:
+                kwargs["reasoning_effort"] = self.effort
         async for chunk in await acompletion(**kwargs):
             chunks.append(chunk)
             if on_text_delta and chunk.choices:
-                delta = chunk.choices[0].delta.content
+                part = chunk.choices[0].delta
+                reasoning = getattr(part, "reasoning_content", None)
+                if self.on_reasoning and isinstance(reasoning, str) and reasoning:
+                    self.on_reasoning(reasoning)
+                delta = part.content
                 if delta:
                     on_text_delta(delta)
         response = stream_chunk_builder(chunks, messages=wire)

@@ -9,6 +9,7 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.containers import Container, VerticalScroll
 from textual.screen import ModalScreen
+from textual.suggester import Suggester
 from textual.widgets import Collapsible, Input, OptionList, Static
 
 from .event import (
@@ -16,7 +17,10 @@ from .event import (
     ErrorOccurred,
     GaugeReported,
     MessageCommitted,
+    ModelChanged,
+    ModelsListed,
     ProjectPluginsSkipped,
+    ReasoningDelta,
     RunFinished,
     SkillInvoked,
     SkillsListed,
@@ -25,7 +29,9 @@ from .event import (
     ToolFinished,
     ToolStarted,
 )
+from .mentions import suggest_path
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
+from .model_picker import ModelPicker
 from .skills import read_skill
 
 WORDMARK = """                  █  █
@@ -38,6 +44,17 @@ CONTROLS = {i: "�" for i in (*range(32), *range(127, 160)) if i not in (9, 10)
 
 def plain(value: str) -> str:
     return value.translate(CONTROLS)
+
+
+class FileSuggester(Suggester):
+    def __init__(self, root):
+        super().__init__(use_cache=False, case_sensitive=True)
+        self.root = root
+
+    async def get_suggestion(self, value):
+        if "@" in value:
+            return await asyncio.to_thread(suggest_path, self.root, value)
+        return None
 
 
 class Approval(ModalScreen[bool]):
@@ -102,6 +119,7 @@ class TerminalUI(App):
         super().__init__()
         self.root = root
         self.model = model
+        self.file_mentions_enabled = True
         self.busy = False
         self.activity = ""
         self.frame = 0
@@ -110,9 +128,12 @@ class TerminalUI(App):
         self.reply_text = ""
         self.tools = {}
         self.notices = []
+        self.thinking = None
+        self.reasoning_text = ""
 
     async def interact(self, agent, run_prompt):
         self.submit_prompt = partial(run_prompt, agent)
+        self.file_mentions_enabled = agent.tools.get("read_file") is not None
         self.history = list(agent.state.messages)
         await self.run_async()
 
@@ -122,7 +143,9 @@ class TerminalUI(App):
     def compose(self) -> ComposeResult:
         self.header = Static(plain(f"▟  {self.root}"), markup=False, id="header")
         self.log_view = VerticalScroll(id="transcript")
-        self.input_box = Input(placeholder="Ask about this project", id="prompt")
+        self.input_box = Input(
+            placeholder="Ask about this project", id="prompt", suggester=FileSuggester(self.root) if self.file_mentions_enabled else None
+        )
         self.status = Static("", markup=False, id="activity")
         self.footer_info = Static("", markup=False, classes="hint")
         yield self.header
@@ -211,7 +234,21 @@ class TerminalUI(App):
     def handle(self, event):
         if isinstance(event, ProjectPluginsSkipped):
             self.notice("Project plugins skipped. Use --allow-project-plugins to enable trusted plugins.")
+        elif isinstance(event, ModelsListed):
+            self.push_screen(ModelPicker(event), self.select_model)
+        elif isinstance(event, ModelChanged):
+            self.model = event.model if event.effort == "default" else f"{event.model} · {event.effort}"
+            self.context = ""
+            self.notice(f"{event.model} · effort {event.effort}")
+        elif isinstance(event, ReasoningDelta):
+            if self.thinking is None:
+                self.thinking = Static("", classes="note", markup=False)
+                self.append(Collapsible(self.thinking, title="Thinking", classes="thinking", collapsed_symbol="›", expanded_symbol="⌄"))
+            self.reasoning_text = (self.reasoning_text + event.delta)[-64000:]
+            self.thinking.update(plain(self.reasoning_text))
+            self.activity = "Thinking"
         elif isinstance(event, TextDelta):
+            self.activity = "Responding"
             if self.reply is None:
                 self.reply = Static("", classes="answer", markup=False)
                 self.append(self.reply)
@@ -225,6 +262,8 @@ class TerminalUI(App):
             self.reply = None
             self.reply_text = ""
         elif isinstance(event, StepStarted):
+            self.thinking = None
+            self.reasoning_text = ""
             self.activity = "Working"
             self.reply = None
             self.reply_text = ""
@@ -249,6 +288,13 @@ class TerminalUI(App):
         elif isinstance(event, ContextCompacted):
             self.notice(f"Context compacted · {event.before_tokens} → {event.after_tokens} tokens")
 
+    def select_model(self, selection):
+        if selection:
+            name, effort = selection
+            self.busy = True
+            self.execute(f"/models {name} {effort}")
+        self.input_box.focus()
+
     def insert_skill(self, name):
         if name:
             self.input_box.value = f"/{name} "
@@ -261,7 +307,7 @@ class TerminalUI(App):
         if not query or self.busy:
             return
         self.input_box.value = ""
-        if query not in ("/", "/skills"):
+        if query not in ("/", "/skills", "/models"):
             self.line(f"›  {query}", "request")
         self.busy = True
         self.activity = "Working"

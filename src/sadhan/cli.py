@@ -3,6 +3,8 @@ from .event import (
     ErrorOccurred,
     Event,
     GaugeReported,
+    ModelChanged,
+    ModelsListed,
     ProjectPluginsSkipped,
     RunFinished,
     SkillInvoked,
@@ -43,6 +45,13 @@ class CliRenderer:
             print(f"Error: {event.error}")
         elif isinstance(event, ProjectPluginsSkipped):
             print("Project Python plugins skipped. Start Sadhan with --allow-project-plugins to load them if you trust this project.")
+        elif isinstance(event, ModelsListed):
+            print(event.source)
+            for model, levels in event.models.items():
+                print(f"{'*' if model == event.active else ' '} {model}   {' / '.join(levels)}")
+            print("Use /models MODEL [EFFORT] to switch.")
+        elif isinstance(event, ModelChanged):
+            print(f"Model: {event.model} · effort {event.effort}")
         elif isinstance(event, SkillsListed):
             print("\n".join(f"/{name}" for name in event.names) or "No project skills installed.")
         elif isinstance(event, SkillInvoked):
