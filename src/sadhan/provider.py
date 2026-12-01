@@ -12,6 +12,7 @@ from .messages import Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
 
 litellm.suppress_debug_info = True
 
+litellm.drop_params = True
 logger = getLogger(__name__)
 
 TextCallback = Callable[[str], None]
