@@ -5,7 +5,7 @@ from pathlib import Path
 
 from rich.markup import escape
 from rich.text import Text
-from textual import on, work
+from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.containers import Container, VerticalScroll
 from textual.screen import ModalScreen
@@ -36,7 +36,7 @@ from .mentions import suggest_path
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
 from .session_picker import SessionPicker
-from .skills import read_skill
+from .skills import list_skills, read_skill
 
 WORDMARK = """                  █  █
 ▄▀▀▀▀   ▀▀▀▄  ▄▀▀▀█  █▀▀▀▄   ▀▀▀▄  █▀▀▀▄
@@ -48,6 +48,28 @@ CONTROLS = {i: "�" for i in (*range(32), *range(127, 160)) if i not in (9, 10)
 
 def plain(value: str) -> str:
     return value.translate(CONTROLS)
+
+
+BUILTIN_COMMANDS = {
+    "models": "Choose a model and reasoning effort",
+    "sessions": "Open or rename a saved session",
+    "skills": "Browse installed project skills",
+}
+
+
+def command_descriptions(root):
+    commands = BUILTIN_COMMANDS.copy()
+    try:
+        names = list_skills(root)
+    except OSError:
+        return commands
+    for name in names:
+        try:
+            description, body = read_skill(root, name)
+        except (OSError, ValueError):
+            continue
+        commands[name] = plain(description or body.strip().splitlines()[0][:240])
+    return commands
 
 
 class FileSuggester(Suggester):
@@ -129,6 +151,8 @@ class TerminalUI(App):
         self.activity = ""
         self.frame = 0
         self.context = ""
+        self.commands = {}
+        self.command_matches = []
         self.reply = None
         self.reply_text = ""
         self.tools = {}
@@ -164,6 +188,9 @@ class TerminalUI(App):
             yield Static(WORDMARK, id="wordmark", markup=False)
             yield Static(plain(str(self.root)), id="location", markup=False)
             yield self.status
+            self.command_list = OptionList(id="commands", markup=False)
+            self.command_list.display = False
+            yield self.command_list
             yield self.input_box
             yield self.footer_info
 
@@ -332,11 +359,74 @@ class TerminalUI(App):
             self.input_box.cursor_position = len(self.input_box.value)
         self.input_box.focus()
 
+    def close_commands(self):
+        self.command_list.display = False
+        self.commands = {}
+        self.command_matches = []
+
+    @on(Input.Changed, "#prompt")
+    async def filter_prompt_commands(self, event):
+        value = event.value
+        if value != self.input_box.value:
+            return
+        if self.busy or not value.startswith("/") or any(char.isspace() for char in value):
+            self.close_commands()
+            return
+        if not self.commands:
+            self.commands = await asyncio.to_thread(command_descriptions, self.root)
+        term = value[1:].casefold()
+        self.command_matches = [
+            name for name, description in self.commands.items()
+            if term in name or term in description.casefold()
+        ]
+        if term in self.command_matches:
+            self.command_matches.remove(term)
+            self.command_matches.insert(0, term)
+        rows = [f"/{name}   {self.commands[name]}" for name in self.command_matches]
+        self.command_list.set_options(rows or ["No matching commands"])
+        self.command_list.highlighted = 0 if rows else None
+        self.command_list.display = True
+
+    def on_key(self, event: events.Key):
+        if not self.command_list.display or self.focused is not self.input_box:
+            return
+        if event.key == "escape":
+            self.close_commands()
+        elif event.key in ("up", "down") and self.command_matches:
+            offset = 1 if event.key == "down" else -1
+            index = (self.command_list.highlighted or 0) + offset
+            self.command_list.highlighted = max(0, min(len(self.command_matches) - 1, index))
+        else:
+            return
+        event.prevent_default()
+        event.stop()
+
+    @on(OptionList.OptionSelected, "#commands")
+    def choose_command(self, event):
+        if event.option_index < len(self.command_matches):
+            self.accept_command(self.command_matches[event.option_index])
+
+    def accept_command(self, name):
+        self.close_commands()
+        if name in BUILTIN_COMMANDS:
+            self.input_box.value = ""
+            self.run_selection(f"/{name}")
+        else:
+            self.insert_skill(name)
+
     @on(Input.Submitted, "#prompt")
     def submit(self, event):
         query = event.value.strip()
         if not query or self.busy:
             return
+        if self.command_list.display and event.value == query and self.command_matches:
+            index = self.command_list.highlighted
+            if index is not None:
+                name = self.command_matches[index]
+                if query != f"/{name}" or name in BUILTIN_COMMANDS:
+                    self.accept_command(name)
+                    return
+        self.close_commands()
         self.input_box.value = ""
         if query not in ("/", "/skills", "/models", "/sessions"):
             self.line(f"›  {query}", "request")
