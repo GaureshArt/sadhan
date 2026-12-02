@@ -160,7 +160,7 @@ async def amain(
             return await asyncio.to_thread(choose_model_key, model, route, base, session_keys)
 
         provider.choose_key = choose_key
-    compactor = Compactor(provider, config, bus)
+    compactor = await asyncio.to_thread(Compactor, provider, config, bus)
     recorder = SessionRecorder(session_dir, name=name)
     bus.subscribe(recorder.handle)
     agent = Agent(provider=provider, config=config, tools=host.tools, bus=bus, hooks=host.before_tool_hooks, history=history, compactor=compactor)

@@ -93,7 +93,7 @@ async def models_command(agent, request):
             return
         key = selection.key
     config = agent.config.model_copy(update={"model": name, "api_base": base})
-    agent.compactor = Compactor(provider, config, agent.bus)
+    agent.compactor = await asyncio.to_thread(Compactor, provider, config, agent.bus)
     agent.config = config
     provider.api_key = key
     provider.api_base = base

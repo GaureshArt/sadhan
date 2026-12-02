@@ -345,7 +345,7 @@ class TerminalUI(App):
             else:
                 self.notice("No project skills installed.")
         elif isinstance(event, GaugeReported) and event.context_window:
-            self.context = f"   ·   {event.context_tokens / event.context_window:.0%} context"
+            self.context = f"   ·   ~{event.context_tokens:,} / {event.context_window:,} tokens ({event.context_tokens / event.context_window:.0%})"
             self.footer_info.update(plain(self.model + self.context))
         elif isinstance(event, ContextCompacted):
             self.notice(f"Context compacted · {event.before_tokens} → {event.after_tokens} tokens")

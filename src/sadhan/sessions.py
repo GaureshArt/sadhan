@@ -188,7 +188,7 @@ async def sessions_command(agent, request, *, resume=False):
             recorder.name = name
             recorder._failed = False
             if agent.compactor:
-                agent.compactor = type(agent.compactor)(agent.provider, agent.config, agent.bus)
+                agent.compactor = await asyncio.to_thread(type(agent.compactor), agent.provider, agent.config, agent.bus)
         agent.bus.emit(SessionOpened(name=name, messages=agent.state.messages))
     elif parts[0] == "rename" and len(parts) == 3:
         await asyncio.to_thread(recorder.rename, parts[1], parts[2])

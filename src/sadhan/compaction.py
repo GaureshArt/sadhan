@@ -1,5 +1,9 @@
 import json
 import logging
+import os
+from functools import lru_cache
+from http.client import HTTPException
+from urllib.request import urlopen
 
 import litellm
 from litellm.exceptions import AuthenticationError
@@ -24,17 +28,63 @@ BLOCK_CHARS = 2_000
 SUMMARY_CHARS = 4_000
 
 
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+# Verified against OpenRouter's /models catalog. Keep offline defaults snapshot-specific.
+OFFLINE_WINDOWS = {"openrouter/deepseek/deepseek-v4.1-flash-1017": 1_048_576}
+
+
+def positive_limit(value):
+    return value if type(value) is int and value > 0 else None
+
+
+@lru_cache(maxsize=1)
+def openrouter_windows():
+    with urlopen(OPENROUTER_BASE + "/models", timeout=3) as response:
+        rows = json.load(response)["data"]
+    windows = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        limit = positive_limit(row.get("context_length"))
+        if limit and isinstance(row.get("id"), str):
+            windows[row["id"]] = limit
+    return windows
+
+
 def resolve_context_window(config: Config) -> int | None:
-    if config.context_window:
+    if config.context_window is not None:
         return config.context_window
     model = config.model or ""
-    if model.startswith(("ollama", "ollama_chat")):
+    provider, _, slug = model.partition("/")
+    if provider in {"ollama", "ollama_chat"}:
+        return None  # The runtime context depends on the local server configuration.
+    exact = litellm.model_cost.get(model, {})
+    limit = positive_limit(exact.get("max_input_tokens"))
+    if limit:
+        return limit
+    if provider == "openrouter":
+        base = config.api_base or os.environ.get("OPENROUTER_API_BASE") or OPENROUTER_BASE
+        if base.rstrip("/") == OPENROUTER_BASE:
+            try:
+                limit = openrouter_windows().get(slug)
+            except (OSError, HTTPException, ValueError, KeyError, TypeError):
+                limit = None
+            if limit or model in OFFLINE_WINDOWS:
+                return limit or OFFLINE_WINDOWS[model]
+        # Match the same publisher and exact model ID when the routed entry is missing.
+        publisher, _, name = slug.partition("/")
+        for candidate in (slug, name):
+            info = litellm.model_cost.get(candidate, {})
+            if info.get("litellm_provider") == publisher:
+                limit = positive_limit(info.get("max_input_tokens"))
+                if limit:
+                    return limit
         return None
     try:
         info = litellm.get_model_info(model)
     except Exception:
         return None
-    return info.get("max_input_tokens")
+    return positive_limit(info.get("max_input_tokens"))
 
 
 def cost(message: Message) -> int:

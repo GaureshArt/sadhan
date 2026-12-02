@@ -23,5 +23,5 @@ class Config(BaseModel):
     command_timeout: float = Field(120, gt=0)
     max_output_chars: int = Field(10_000, gt=1000)
     system_prompt: str | None = system_prompt
-    context_window: int | None = None
+    context_window: int | None = Field(None, gt=0)
     compact_at: float = Field(0.8, gt=0, le=1)
