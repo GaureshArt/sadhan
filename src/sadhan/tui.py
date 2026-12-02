@@ -55,6 +55,7 @@ BUILTIN_COMMANDS = {
     "sessions": "Open or rename a saved session",
     "resume": "Continue a saved session in this project",
     "skills": "Browse installed project skills",
+    "exit": "Quit Sadhan",
 }
 
 
@@ -441,6 +442,9 @@ class TerminalUI(App):
 
     @work
     async def execute(self, query):
+        if query == "/exit":
+            self.exit()
+            return
         if query.split(maxsplit=1)[0] not in {f"/{name}" for name in BUILTIN_COMMANDS}:
             self.active_task = asyncio.current_task()
         try:

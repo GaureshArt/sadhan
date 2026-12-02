@@ -34,6 +34,10 @@ async def run_prompt(agent: Agent, query: str) -> int:
         request = parts[1] if len(parts) == 2 else ""
         root = agent.config.working_dir
         try:
+            if name == "exit":
+                if request:
+                    raise ValueError("The /exit command takes no arguments.")
+                return 0
             if name in {"sessions", "resume"}:
                 await sessions_command(agent, request, resume=name == "resume")
                 return 0
@@ -48,7 +52,7 @@ async def run_prompt(agent: Agent, query: str) -> int:
                 return 0
             instructions = await asyncio.to_thread(load_skill, root, name)
         except (OSError, ValueError) as exc:
-            agent.bus.emit(ErrorOccurred(error=str(exc) if name in {"models", "sessions", "resume"} else f"Skill error: {exc}"))
+            agent.bus.emit(ErrorOccurred(error=str(exc) if name in {"models", "sessions", "resume", "exit"} else f"Skill error: {exc}"))
             return 1
 
         agent.bus.emit(SkillInvoked(name=name))
@@ -81,6 +85,8 @@ async def repl(agent) -> None:
             return
 
         query = query.strip()
+        if query == "/exit":
+            return
         if query:
             await run_prompt(agent, query)
 

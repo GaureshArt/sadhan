@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 def _valid_name(name: str) -> bool:
-    return name not in {"skills", "sessions", "models", "resume"} and NAME.fullmatch(name) is not None
+    return name not in {"skills", "sessions", "models", "resume", "exit"} and NAME.fullmatch(name) is not None
 
 
 @contextmanager
