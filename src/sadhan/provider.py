@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from contextlib import aclosing
 from logging import getLogger
 from typing import Any
 from uuid import uuid4
@@ -127,16 +128,17 @@ class LiteLLMProvider(Provider):
                 kwargs["extra_body"] = {"reasoning": {"effort": self.effort}}
             else:
                 kwargs["reasoning_effort"] = self.effort
-        async for chunk in await acompletion(**kwargs):
-            chunks.append(chunk)
-            if on_text_delta and chunk.choices:
-                part = chunk.choices[0].delta
-                reasoning = getattr(part, "reasoning_content", None)
-                if self.on_reasoning and isinstance(reasoning, str) and reasoning:
-                    self.on_reasoning(reasoning)
-                delta = part.content
-                if delta:
-                    on_text_delta(delta)
+        async with aclosing(await acompletion(**kwargs)) as stream:
+            async for chunk in stream:
+                chunks.append(chunk)
+                if on_text_delta and chunk.choices:
+                    part = chunk.choices[0].delta
+                    reasoning = getattr(part, "reasoning_content", None)
+                    if self.on_reasoning and isinstance(reasoning, str) and reasoning:
+                        self.on_reasoning(reasoning)
+                    delta = part.content
+                    if delta:
+                        on_text_delta(delta)
         response = stream_chunk_builder(chunks, messages=wire)
 
         if response is None:

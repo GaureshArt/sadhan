@@ -13,7 +13,7 @@ class BashTool(Tool):
     name = "bash"
     description = (
         "Run a shell command in the project directory and return its output. "
-        "It is persistant shell. cd and exported variables persist between calls, and that a timeout restarts the shell and loses that state."
+        "cd and exported variables persist between calls. A timeout or interruption restarts Bash and clears that state."
     )
     params = BashParams
 
@@ -26,6 +26,9 @@ class BashTool(Tool):
         if code != 0:
             output += f"\n[exit code: {code}]"
         return output
+
+    async def close(self) -> None:
+        await self.shell.close()
 
     def register(host: PluginHost) -> None:
         shell = PersistentShell(host.config.working_dir)

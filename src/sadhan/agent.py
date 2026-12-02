@@ -1,7 +1,9 @@
+import asyncio
+
 from litellm.exceptions import AuthenticationError
 
 from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
-from .messages import Message, ToolResultBlock
+from .messages import Message, TextBlock, ToolResultBlock
 from .state import State
 
 
@@ -28,12 +30,23 @@ class Agent:
             fresh = await self.compactor.maybe_compact(self.state.messages, self.tools.schemas())
             if fresh is not None:
                 self.state.messages = fresh
-        chat_result = await self.provider.chat(
-            messages=self.state.messages,
-            tools=self.tools.schemas(),
-            system_prompt=self.config.system_prompt,
-            on_text_delta=lambda delta: self.bus.emit(TextDelta(delta=delta)),
-        )
+        partial_text = []
+
+        def on_delta(delta):
+            partial_text.append(delta)
+            self.bus.emit(TextDelta(delta=delta))
+
+        try:
+            chat_result = await self.provider.chat(
+                messages=self.state.messages,
+                tools=self.tools.schemas(),
+                system_prompt=self.config.system_prompt,
+                on_text_delta=on_delta,
+            )
+        except asyncio.CancelledError:
+            if partial_text:
+                self._commit(Message(role="assistant", content=[TextBlock(text="".join(partial_text))]))
+            raise
         if chat_result.usage:
             self.state.record_usage(prompt_tokens=chat_result.usage.prompt_tokens, completion_tokens=chat_result.usage.completion_tokens)
             self.bus.emit(
@@ -68,6 +81,14 @@ class Agent:
                     else:
                         output = await tool.run(args)
                         tool_result = ToolResultBlock(tool_use_id=call.id, content=output)
+                except asyncio.CancelledError:
+                    for pending in reply.tool_uses[len(results) :]:
+                        detail = "Interrupted by user." if pending.id == call.id else "Skipped because the run was cancelled."
+                        result = ToolResultBlock(tool_use_id=pending.id, content=detail, is_error=True)
+                        results.append(result)
+                        self.bus.emit(ToolFinished(call=pending, result=result))
+                    self._commit(Message(role="user", content=results))
+                    raise
                 except Exception as exc:
                     tool_result = ToolResultBlock(tool_use_id=call.id, content=str(exc), is_error=True)
                     self._is_step_tool_failed = True
@@ -94,6 +115,11 @@ class Agent:
                 self._is_step_tool_failed = False
                 if failed:
                     raise Exception("Tool Called Failed. Trying again.")
+            except asyncio.CancelledError:
+                self._is_step_tool_failed = False
+                self.state.status = "cancelled"
+                self.bus.emit(RunFinished(status="cancelled"))
+                raise
             except AuthenticationError:
                 self.state.record_error()
                 self.state.status = "error"

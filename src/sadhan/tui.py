@@ -62,7 +62,7 @@ class FileSuggester(Suggester):
 
 
 class Approval(ModalScreen[bool]):
-    BINDINGS = [("y", "allow", "Allow"), ("n,escape,enter", "deny", "Deny")]
+    BINDINGS = [("y", "allow", "Allow"), ("n,enter", "deny", "Deny"), ("escape", "app.cancel_run", "Cancel run")]
 
     def __init__(self, category, command):
         super().__init__()
@@ -73,7 +73,7 @@ class Approval(ModalScreen[bool]):
         yield Static(f"Allow Bash · {self.category}", markup=False, classes="heading")
         with VerticalScroll():
             yield Static(ascii(self.command)[1:-1], markup=False)
-        yield Static("y allow once   ·   n / esc deny", classes="hint")
+        yield Static("y allow once   ·   n deny   ·   esc cancel run", classes="hint")
 
     def action_allow(self):
         self.dismiss(True)
@@ -116,7 +116,7 @@ class SkillPicker(ModalScreen[str | None]):
 
 class TerminalUI(App):
     CSS_PATH = "tui.tcss"
-    BINDINGS = [("ctrl+d,ctrl+q", "quit", "Quit")]
+    BINDINGS = [("ctrl+d,ctrl+q", "quit", "Quit"), ("escape", "cancel_run", "Cancel run")]
     ENABLE_COMMAND_PALETTE = False
 
     def __init__(self, root: Path, model: str):
@@ -124,6 +124,7 @@ class TerminalUI(App):
         self.root = root
         self.model = model
         self.file_mentions_enabled = True
+        self.active_task = None
         self.busy = False
         self.activity = ""
         self.frame = 0
@@ -142,7 +143,12 @@ class TerminalUI(App):
         await self.run_async()
 
     async def approve(self, category, command):
-        return await self.push_screen_wait(Approval(category, command))
+        approval = Approval(category, command)
+        try:
+            return await self.push_screen_wait(approval)
+        finally:
+            if self.screen is approval:
+                approval.dismiss(False)
 
     def compose(self) -> ComposeResult:
         self.header = Static(plain(f"▟  {self.root}"), markup=False, id="header")
@@ -232,7 +238,11 @@ class TerminalUI(App):
 
     def tick(self):
         if self.busy:
-            self.status.update(Text.assemble((SPINNER[self.frame % len(SPINNER)] + "  ", "#81baa4"), plain(self.activity)))
+            self.status.update(
+                Text.assemble(
+                    (SPINNER[self.frame % len(SPINNER)] + "  ", "#81baa4"), plain(self.activity), "   ·   esc cancel" if self.active_task else ""
+                )
+            )
             self.frame += 1
 
     def handle(self, event):
@@ -290,7 +300,7 @@ class TerminalUI(App):
             self.finish_tool(event.result)
         elif isinstance(event, ErrorOccurred):
             self.line("×  " + event.error, "failed")
-        elif isinstance(event, RunFinished) and event.status != "done":
+        elif isinstance(event, RunFinished) and event.status == "error":
             self.notice(f"Run {event.status}")
         elif isinstance(event, SkillInvoked):
             self.notice(f"/{event.name} loaded")
@@ -334,12 +344,23 @@ class TerminalUI(App):
         self.activity = "Working"
         self.execute("/skills" if query == "/" else query)
 
+    def action_cancel_run(self):
+        if self.active_task and not self.active_task.cancelling():
+            self.active_task.cancel()
+
     @work
     async def execute(self, query):
+        if query.split(maxsplit=1)[0] not in {"/skills", "/models", "/sessions"}:
+            self.active_task = asyncio.current_task()
         try:
             await self.submit_prompt(query)
+        except asyncio.CancelledError:
+            self.notice("Cancelled")
+            self.input_box.focus()
+            raise
         except Exception as exc:
             self.line(f"×  {exc}", "failed")
         finally:
+            self.active_task = None
             self.busy = False
             self.status.update("")
