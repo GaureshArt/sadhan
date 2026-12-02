@@ -20,9 +20,10 @@ class SessionPicker(ModalScreen[str | None]):
         self.names = []
         self.titles = event.titles
         self.active = event.active
+        self.resume = event.resume
 
     def compose(self) -> ComposeResult:
-        yield Static("/sessions", classes="heading")
+        yield Static("/resume" if self.resume else "/sessions", classes="heading")
         yield Input(placeholder="Filter by title or ID", id="session-search")
         yield OptionList(markup=False)
         yield Input(placeholder="New session title", max_length=80, id="session-title")
@@ -45,7 +46,8 @@ class SessionPicker(ModalScreen[str | None]):
         for name in self.names:
             title = self.titles[name]
             labels.append(("● " if name == self.active else "  ") + (f"{title}   {name}" if title else name))
-        options.set_options(labels or ["No matching sessions"])
+        empty = "No saved sessions in this project" if self.resume and not self.titles else "No matching sessions"
+        options.set_options(labels or [empty])
         options.highlighted = self.names.index(self.active) if self.active in self.names else (0 if self.names else None)
 
     def action_move(self, offset):

@@ -49,6 +49,9 @@ class CliRenderer:
         elif isinstance(event, ProjectPluginsSkipped):
             print("Project Python plugins skipped. Start Sadhan with --allow-project-plugins to load them if you trust this project.")
         elif isinstance(event, SessionsListed):
+            if event.resume and not event.titles:
+                print("No saved sessions in this project.")
+                return
             for name, title in event.titles.items():
                 print(f"{'*' if name == event.active else ' '} {name}  {title}")
             print("Use /sessions open ID or /sessions rename ID NEW TITLE.")

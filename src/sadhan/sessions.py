@@ -121,10 +121,10 @@ class SessionRecorder:
         self.name = validate_id(name or new_session_name())
         self._failed = False
 
-    def titles(self):
+    def titles(self, *, include_unsaved=True):
         with directory(self.sessions_dir) as fd:
             names = session_ids(fd)
-            if self.name not in names:
+            if include_unsaved and self.name not in names:
                 names.insert(0, self.name)
             titles = dict.fromkeys(names, "")
             for name in names:
@@ -171,12 +171,14 @@ class SessionRecorder:
             logger.exception("Session write failed; recording disabled: %s", self.name)
 
 
-async def sessions_command(agent, request):
+async def sessions_command(agent, request, *, resume=False):
     recorder = agent.recorder
     parts = request.split(maxsplit=2)
+    if resume and parts:
+        raise ValueError("Use /resume to choose a saved session.")
     if not parts:
-        titles = await asyncio.to_thread(recorder.titles)
-        agent.bus.emit(SessionsListed(titles=titles, active=recorder.name))
+        titles = await asyncio.to_thread(recorder.titles, include_unsaved=not resume)
+        agent.bus.emit(SessionsListed(titles=titles, active=recorder.name, resume=resume))
     elif parts[0] == "open" and len(parts) == 2:
         name = validate_id(parts[1])
         if name != recorder.name:

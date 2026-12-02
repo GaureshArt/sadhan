@@ -47,6 +47,7 @@ class ProjectPluginsSkipped(Event):
 
 class SessionsListed(Event):
     type: Literal["sessions_listed"] = "sessions_listed"
+    resume: bool = False
     titles: dict[str, str]
     active: str
 

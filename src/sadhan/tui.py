@@ -53,6 +53,7 @@ def plain(value: str) -> str:
 BUILTIN_COMMANDS = {
     "models": "Choose a model and reasoning effort",
     "sessions": "Open or rename a saved session",
+    "resume": "Continue a saved session in this project",
     "skills": "Browse installed project skills",
 }
 
@@ -428,7 +429,7 @@ class TerminalUI(App):
                     return
         self.close_commands()
         self.input_box.value = ""
-        if query not in ("/", "/skills", "/models", "/sessions"):
+        if query != "/" and query not in {f"/{name}" for name in BUILTIN_COMMANDS}:
             self.line(f"›  {query}", "request")
         self.busy = True
         self.activity = "Working"
@@ -440,7 +441,7 @@ class TerminalUI(App):
 
     @work
     async def execute(self, query):
-        if query.split(maxsplit=1)[0] not in {"/skills", "/models", "/sessions"}:
+        if query.split(maxsplit=1)[0] not in {f"/{name}" for name in BUILTIN_COMMANDS}:
             self.active_task = asyncio.current_task()
         try:
             await self.submit_prompt(query)
