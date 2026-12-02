@@ -25,7 +25,8 @@ class ModelPicker(ModalScreen[tuple[str, str] | None]):
         yield Input(placeholder="/models   Search models", id="model-search")
         yield OptionList(markup=False)
         yield Static("", id="effort", markup=False)
-        yield Static(f"{self.catalog.source}   ·   ↑ ↓ select   ·   tab effort   ·   enter apply   ·   esc close", classes="hint", markup=False)
+        hint = "↑ ↓ select   ·   tab effort   ·   enter choose credentials   ·   esc close"
+        yield Static(f"{self.catalog.source}   ·   {hint}", classes="hint", markup=False)
 
     def on_mount(self):
         self.filter_models("")

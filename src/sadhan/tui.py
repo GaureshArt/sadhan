@@ -32,6 +32,7 @@ from .event import (
     ToolFinished,
     ToolStarted,
 )
+from .key_picker import KeyPicker
 from .mentions import suggest_path
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
@@ -163,10 +164,15 @@ class TerminalUI(App):
         self.reasoning_text = ""
 
     async def interact(self, agent, run_prompt):
+        agent.provider.choose_key = self.choose_key
+        self.session_keys = {}
         self.submit_prompt = partial(run_prompt, agent)
         self.file_mentions_enabled = agent.tools.get("read_file") is not None
         self.history = list(agent.state.messages)
         await self.run_async()
+
+    async def choose_key(self, model, provider, base):
+        return await self.push_screen_wait(KeyPicker(model, provider, base, self.session_keys))
 
     async def approve(self, category, command):
         approval = Approval(category, command)

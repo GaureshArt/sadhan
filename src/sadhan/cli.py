@@ -1,3 +1,7 @@
+import warnings
+from getpass import GetPassWarning, getpass
+
+from .credentials import ProviderKeys
 from .event import (
     ContextCompacted,
     ErrorOccurred,
@@ -81,3 +85,33 @@ class CliRenderer:
         elif isinstance(event, ContextCompacted):
             kind = "truncated" if event.fallback else "summarized"
             print(f"[context {kind}: {event.before_tokens:,} -> {event.after_tokens:,} tokens, {event.replaced_messages} messages replaced]")
+
+
+def choose_model_key(model, route, base, session_keys):
+    keys = ProviderKeys(route, base, session_keys)
+    choices, warning = keys.choices()
+    print(f"{model} · Credentials for {route} · {keys.destination}")
+    if warning:
+        print(warning)
+    for index, (kind, name) in enumerate(choices, 1):
+        label = name if kind in ("default", "new") else f"{kind} · {name}"
+        print(f"{index}. {label}")
+    try:
+        answer = input("Choose a number, or press Enter to cancel: ").strip()
+        if not answer:
+            return None
+        if not answer.isascii() or not answer.isdecimal() or not 1 <= int(answer) <= len(choices):
+            raise ValueError("Choose a listed credential.")
+        kind, name = choices[int(answer) - 1]
+        if kind != "new":
+            return keys.select(kind, name)
+        name = input("Key name: ").strip()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", GetPassWarning)
+            value = getpass("API key (hidden): ").strip()
+        persist = not warning and input("Save in desktop keyring under this name? [y/N] ").lower() == "y"
+        return keys.add(name, value, persist)
+    except (KeyboardInterrupt, EOFError):
+        return None
+    except GetPassWarning:
+        raise ValueError("Hidden input is unavailable in this terminal.") from None

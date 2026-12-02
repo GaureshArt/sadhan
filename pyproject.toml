@@ -23,6 +23,7 @@ classifiers = [
 dependencies = [
     "litellm>=1.101,<1.106",
     "pydantic>=2.13.4",
+    "secretstorage>=3.3,<4",
     "textual>=8.1,<9",
     "tinyfish>=0.11.0",
 ]

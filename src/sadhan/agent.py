@@ -123,7 +123,7 @@ class Agent:
             except AuthenticationError:
                 self.state.record_error()
                 self.state.status = "error"
-                self.bus.emit(ErrorOccurred(error="Provider authentication failed. Check your credentials and restart Sadhan."))
+                self.bus.emit(ErrorOccurred(error="Provider authentication failed. Use /models to change credentials."))
                 self.bus.emit(RunFinished(status="error"))
                 return None
             except Exception as exc:

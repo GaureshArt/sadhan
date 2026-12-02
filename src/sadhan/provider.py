@@ -1,13 +1,13 @@
 import json
 from collections.abc import Callable
-from contextlib import aclosing
+from contextlib import aclosing, contextmanager
 from logging import getLogger
 from typing import Any
 from uuid import uuid4
 
 import litellm
 from litellm import acompletion, stream_chunk_builder, token_counter
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from .messages import Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
 
@@ -17,6 +17,18 @@ litellm.drop_params = True
 logger = getLogger(__name__)
 
 TextCallback = Callable[[str], None]
+
+
+@contextmanager
+def redact_key_errors(key):
+    try:
+        yield
+    except litellm.AuthenticationError:
+        raise  # The agent reports authentication failures without their details.
+    except Exception as exc:
+        if key and key.get_secret_value() in str(exc):
+            raise RuntimeError("The provider rejected the request. Check the model and credentials in /models.") from None
+        raise
 
 
 class Usage(BaseModel):
@@ -39,6 +51,10 @@ class Provider:
 class LiteLLMProvider(Provider):
     def __init__(self, model: str, api_base: str | None = None) -> None:
         self.model: str = model
+        self.initial_model = model
+        self.initial_base = api_base
+        self.api_key: SecretStr | None = None
+        self.choose_key = None
         self.catalog = None
         self.effort = "default"
         self.on_reasoning: TextCallback | None = None
@@ -119,6 +135,8 @@ class LiteLLMProvider(Provider):
         wire = self._to_wire(messages=messages, system_prompt=system_prompt)
         kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True}
         chunks = []
+        if self.api_key:
+            kwargs["api_key"] = self.api_key.get_secret_value()
         if self.api_base:
             kwargs["api_base"] = self.api_base
         if tools:
@@ -128,18 +146,19 @@ class LiteLLMProvider(Provider):
                 kwargs["extra_body"] = {"reasoning": {"effort": self.effort}}
             else:
                 kwargs["reasoning_effort"] = self.effort
-        async with aclosing(await acompletion(**kwargs)) as stream:
-            async for chunk in stream:
-                chunks.append(chunk)
-                if on_text_delta and chunk.choices:
-                    part = chunk.choices[0].delta
-                    reasoning = getattr(part, "reasoning_content", None)
-                    if self.on_reasoning and isinstance(reasoning, str) and reasoning:
-                        self.on_reasoning(reasoning)
-                    delta = part.content
-                    if delta:
-                        on_text_delta(delta)
-        response = stream_chunk_builder(chunks, messages=wire)
+        with redact_key_errors(self.api_key):
+            async with aclosing(await acompletion(**kwargs)) as stream:
+                async for chunk in stream:
+                    chunks.append(chunk)
+                    if on_text_delta and chunk.choices:
+                        part = chunk.choices[0].delta
+                        reasoning = getattr(part, "reasoning_content", None)
+                        if self.on_reasoning and isinstance(reasoning, str) and reasoning:
+                            self.on_reasoning(reasoning)
+                        delta = part.content
+                        if delta:
+                            on_text_delta(delta)
+            response = stream_chunk_builder(chunks, messages=wire)
 
         if response is None:
             raise RuntimeError("Model returned an empty stream")

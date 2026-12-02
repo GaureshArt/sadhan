@@ -23,34 +23,46 @@ def efforts(info, *, router_reasoning=False):
     return [DEFAULT, *(level for level in LEVELS if level in supported)]
 
 
+def model_provider(name):
+    prefix, slash, _ = name.partition("/")
+    if slash and prefix in litellm.provider_list:
+        return prefix
+    return litellm.get_llm_provider(model=name)[1]
+
+
 def discover_models(active, api_base):
-    provider = litellm.get_llm_provider(model=active)[1]
     catalog = {}
     for name, info in litellm.model_cost.items():
-        if info.get("litellm_provider") != provider or info.get("mode") != "chat" or info.get("supports_function_calling") is False:
+        if info.get("mode") != "chat" or info.get("supports_function_calling") is False:
             continue
+        provider = info.get("litellm_provider", "")
+        prefix, slash, tail = name.partition("/")
+        if not slash:
+            if provider.startswith("vertex_ai-"):
+                provider = "vertex_ai"
+            if provider == "bedrock_converse":
+                name = f"bedrock/converse/{name}"
+            elif provider in litellm.provider_list:
+                # Keep the native short names LiteLLM accepts for these providers.
+                if provider not in {"openai", "anthropic"}:
+                    name = f"{provider}/{name}"
+            else:
+                continue
+        elif prefix not in litellm.provider_list:
+            if prefix.replace("-", "_") == provider and provider in litellm.provider_list:
+                name = f"{provider}/{tail}"
+            else:
+                continue
         catalog[name] = efforts(info, router_reasoning=provider == "openrouter" and info.get("supports_reasoning"))
     source = "LiteLLM catalog"
     try:
-        if provider == "openrouter":
-            base = api_base or os.getenv("OPENROUTER_API_BASE") or "https://openrouter.ai/api/v1"
-            with urlopen(base.rstrip("/") + "/models", timeout=4) as response:
-                rows = json.load(response)["data"]
-            live = {}
-            for row in rows:
-                params = row.get("supported_parameters") or []
-                if "tools" in params:
-                    name = "openrouter/" + row["id"]
-                    info = {**litellm.model_cost.get(name, {}), **row}
-                    live[name] = efforts(info, router_reasoning="reasoning" in params)
-            catalog = live
-            source = "OpenRouter tool-capable models"
-        elif provider in ("ollama", "ollama_chat"):
+        provider = active.partition("/")[0]
+        if provider in ("ollama", "ollama_chat"):
             base = api_base or os.getenv("OLLAMA_API_BASE") or "http://localhost:11434"
             with urlopen(base.rstrip("/") + "/api/tags", timeout=4) as response:
                 rows = json.load(response)["models"]
-            catalog = {f"{provider}/{row['name']}": [DEFAULT] for row in rows}
-            source = "Installed Ollama models"
+            catalog.update({f"{provider}/{row['name']}": [DEFAULT] for row in rows})
+            source = "LiteLLM catalog and installed Ollama models"
     except (OSError, URLError, ValueError, KeyError, TypeError):
         source = "LiteLLM catalog · live provider list unavailable"
     catalog.setdefault(active, [DEFAULT])
@@ -70,9 +82,21 @@ async def models_command(agent, request):
     effort = parts[1] if len(parts) == 2 else DEFAULT
     if len(parts) > 2 or name not in models or effort not in models[name]:
         raise ValueError("Use /models to choose a listed model and effort.")
-    config = agent.config.model_copy(update={"model": name})
+    route = model_provider(name)
+    base = provider.initial_base
+    if base and route != model_provider(provider.initial_model):
+        base = None
+    key = None
+    if provider.choose_key:
+        selection = await provider.choose_key(name, route, base)
+        if selection is None:
+            return
+        key = selection.key
+    config = agent.config.model_copy(update={"model": name, "api_base": base})
     agent.compactor = Compactor(provider, config, agent.bus)
     agent.config = config
+    provider.api_key = key
+    provider.api_base = base
     provider.model = name
     provider.effort = effort
     agent.bus.emit(ModelChanged(model=name, effort=effort))

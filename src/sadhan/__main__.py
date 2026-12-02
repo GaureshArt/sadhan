@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from .agent import Agent
-from .cli import CliRenderer
+from .cli import CliRenderer, choose_model_key
 from .compaction import Compactor
 from .config import Config
 from .event import ErrorOccurred, EventBus, ProjectPluginsSkipped, ReasoningDelta, SkillInvoked, SkillsListed
@@ -153,6 +153,13 @@ async def amain(
     provider = LiteLLMProvider(config.model, config.api_base)
     if tui:
         provider.on_reasoning = lambda delta: bus.emit(ReasoningDelta(delta=delta))
+    elif prompt is None and sys.stdin.isatty() and sys.stdout.isatty():
+        session_keys = {}
+
+        async def choose_key(model, route, base):
+            return await asyncio.to_thread(choose_model_key, model, route, base, session_keys)
+
+        provider.choose_key = choose_key
     compactor = Compactor(provider, config, bus)
     recorder = SessionRecorder(session_dir, name=name)
     bus.subscribe(recorder.handle)
