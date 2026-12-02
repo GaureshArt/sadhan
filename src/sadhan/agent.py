@@ -21,9 +21,9 @@ class Agent:
         self._is_step_tool_failed = False
         self.compactor = compactor
 
-    def _commit(self, message: Message):
+    def _commit(self, message: Message, original_prompt: str | None = None):
         self.state.add(message)
-        self.bus.emit(MessageCommitted(message=message))
+        self.bus.emit(MessageCommitted(message=message, original_prompt=original_prompt))
 
     async def _step(self):
         if self.compactor:
@@ -98,8 +98,8 @@ class Agent:
         self._commit(Message(role="user", content=results))
         return False
 
-    async def run(self, user_query: str):
-        self._commit(Message.user(user_query))
+    async def run(self, user_query: str, *, original_prompt: str | None = None):
+        self._commit(Message.user(user_query), original_prompt)
         self.state.status = "running"
         while True:
             self.state.step += 1

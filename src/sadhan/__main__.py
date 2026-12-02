@@ -65,7 +65,10 @@ async def run_prompt(agent: Agent, query: str) -> int:
     agent.state.step = 0
     agent.state.consecutive_errors = 0
 
-    reply = await agent.run(query)
+    if query == user_query:
+        reply = await agent.run(query)
+    else:
+        reply = await agent.run(query, original_prompt=user_query)
     return 0 if reply is not None else 1
 
 

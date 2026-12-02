@@ -98,6 +98,7 @@ class TextDelta(Event):
 
 
 class MessageCommitted(Event):
+    original_prompt: str | None = None
     type: Literal["message_committed"] = "message_committed"
     message: Message
 

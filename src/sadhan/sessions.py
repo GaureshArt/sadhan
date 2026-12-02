@@ -89,6 +89,25 @@ def latest_session_name(session_dir: Path) -> str:
     return names[0]
 
 
+def prompt_title(prompt: str) -> str:
+    text = " ".join("".join(char if char.isprintable() else " " for char in prompt).split())
+    return text if len(text) <= 80 else text[:79].rstrip() + "…"
+
+
+def first_prompt_title(fd, name):
+    with session_file(fd, name + ".jsonl", "r") as stream:
+        for line in stream:
+            try:
+                record = json.loads(line)
+                message = Message.model_validate(record["message"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if message.role == "user" and message.text:
+                title = record.get("prompt_title")
+                return prompt_title(title if isinstance(title, str) else message.text)
+    return ""
+
+
 class SessionRecorder:
     def __init__(self, sessions_dir: Path, name: str | None = None) -> None:
         self.sessions_dir = Path(sessions_dir)
@@ -114,6 +133,9 @@ class SessionRecorder:
                         title = stream.read(81)
                     if title.isprintable() and len(title) <= 80:
                         titles[name] = title
+                except FileNotFoundError:
+                    with suppress(OSError, UnicodeError):
+                        titles[name] = first_prompt_title(fd, name)
                 except (OSError, UnicodeError):
                     continue
             return titles
@@ -141,6 +163,8 @@ class SessionRecorder:
         record = {"v": 1, "ts": datetime.now(UTC).isoformat(), "message": event.message.model_dump(mode="json")}
         try:
             with directory(self.sessions_dir) as fd, session_file(fd, self.name + ".jsonl", "a") as stream:
+                if event.original_prompt is not None and stream.tell() == 0:
+                    record["prompt_title"] = prompt_title(event.original_prompt)
                 stream.write(json.dumps(record, ensure_ascii=False) + "\n")
         except OSError:
             self._failed = True
