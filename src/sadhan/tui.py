@@ -55,7 +55,8 @@ def plain(value: str) -> str:
 BUILTIN_COMMANDS = {
     "models": "Choose a model and reasoning effort",
     "sessions": "Open or rename a saved session",
-    "resume": "Continue a saved session in this project",
+    "resume": "Choose a saved session in this project",
+    "continue": "Open the most recently active session",
     "skills": "Browse installed project skills",
     "exit": "Quit Sadhan",
 }

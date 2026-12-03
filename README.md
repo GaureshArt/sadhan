@@ -43,6 +43,7 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 | --- | --- |
 | `/models` | Search the LiteLLM catalog, choose a model, cycle available reasoning effort levels with Tab, and select credentials. |
 | `/sessions` | Filter sessions in this project by title or ID. Enter opens a session. F2 renames it. |
+| `/continue` | Open the session with the most recently updated transcript in this project. |
 | `/resume` | Pick a saved conversation from the current project and continue it. |
 | `/skills` | Browse project skills, preview their instructions or description, and insert a skill into the prompt. |
 | `/review Focus on error handling` | Invoke a project skill named `review` with an optional request. |

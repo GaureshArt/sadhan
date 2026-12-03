@@ -38,6 +38,15 @@ async def run_prompt(agent: Agent, query: str) -> int:
                 if request:
                     raise ValueError("The /exit command takes no arguments.")
                 return 0
+            if name == "continue":
+                if request:
+                    raise ValueError("The /continue command takes no arguments.")
+                try:
+                    latest = await asyncio.to_thread(latest_session_name, agent.recorder.sessions_dir)
+                except FileNotFoundError:
+                    raise ValueError("No saved sessions in this project.") from None
+                await sessions_command(agent, f"open {latest}")
+                return 0
             if name in {"sessions", "resume"}:
                 await sessions_command(agent, request, resume=name == "resume")
                 return 0
@@ -52,7 +61,7 @@ async def run_prompt(agent: Agent, query: str) -> int:
                 return 0
             instructions = await asyncio.to_thread(load_skill, root, name)
         except (OSError, ValueError) as exc:
-            agent.bus.emit(ErrorOccurred(error=str(exc) if name in {"models", "sessions", "resume", "exit"} else f"Skill error: {exc}"))
+            agent.bus.emit(ErrorOccurred(error=str(exc) if name in {"models", "sessions", "resume", "continue", "exit"} else f"Skill error: {exc}"))
             return 1
 
         agent.bus.emit(SkillInvoked(name=name))
