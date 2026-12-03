@@ -48,9 +48,7 @@ class State(BaseModel):
         self.consecutive_errors = 0
 
     def record_usage(self, prompt_tokens: int | None, completion_tokens: int | None) -> None:
-        if prompt_tokens:
-            self.last_prompt_tokens = prompt_tokens
-            self.total_prompt_tokens += self.last_prompt_tokens
-        if completion_tokens:
-            self.last_completion_tokens = completion_tokens
-            self.total_completion_tokens += self.last_completion_tokens
+        self.last_prompt_tokens = prompt_tokens or 0
+        self.last_completion_tokens = completion_tokens or 0
+        self.total_prompt_tokens += self.last_prompt_tokens
+        self.total_completion_tokens += self.last_completion_tokens

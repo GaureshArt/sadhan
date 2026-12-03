@@ -125,9 +125,9 @@ class LiteLLMProvider(Provider):
             return None
         prompt = getattr(raw, "prompt_tokens", None)
         completion = getattr(raw, "completion_tokens", None)
-        if not prompt and not completion:
+        if prompt is None and completion is None:
             return None
-        return Usage(prompt_tokens=prompt, completion_tokens=completion)
+        return Usage(prompt_tokens=prompt or 0, completion_tokens=completion or 0)
 
     async def chat(
         self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None
