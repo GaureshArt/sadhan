@@ -169,7 +169,9 @@ class LiteLLMProvider(Provider):
         try:
             count = token_counter(model=self.model, messages=wire) or 0
         except Exception:
-            text = " ".join(str(m.get("content", "")) for m in wire if m.get("content") is not None)
-            count = len(text) // 4
+            count = 0
+        if wire and count <= 0:
+            payload = json.dumps(wire, ensure_ascii=False, separators=(",", ":"))
+            count = (len(payload) + 3) // 4
         count += len(json.dumps(tools or [])) // 4
         return count
