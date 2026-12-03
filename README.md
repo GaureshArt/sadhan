@@ -85,7 +85,7 @@ If authentication fails, reopen `/models` and choose another key. The next model
 
 **Run Sadhan in a workspace you trust.** Bash runs with your operating-system permissions. The project directory is its starting directory, and the shell can access files elsewhere that your account can access. Disabling the file or web tools leaves Bash available.
 
-The shell preserves its working directory and exported variables between tool calls. A timeout or interruption restarts it. Sadhan strips credential-looking environment variables from the child shell and asks before Bash commands matching patterns such as privilege escalation or recursive force deletion. These checks cover specific patterns. Review proposed commands and changes, especially when working with sensitive data. Transcripts can contain file contents, prompts, and tool output.
+The shell preserves its working directory and exported variables between tool calls. A timeout or interruption restarts it. Sadhan strips credential-looking environment variables from the child shell and asks before Bash commands matching patterns such as privilege escalation or file deletion (including plain `rm file`, `rmdir`, `unlink`, and `find -delete`). The built-in hook is active in every project. In the terminal UI, press **Y** to allow the displayed command once, or **N** or **Enter** to deny it. These checks cover specific patterns. Review proposed commands and changes, especially when working with sensitive data. Transcripts can contain file contents, prompts, and tool output.
 
 ## Extend Sadhan
 

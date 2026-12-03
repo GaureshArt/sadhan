@@ -4,7 +4,8 @@ import sys
 
 _CATEGORIES = (
     ("privilege escalation", re.compile(r"\b(sudo|doas)\b|\bsu\s+\w")),
-    ("recursive force delete", re.compile(r"\brm\b[^;\n]*\s-[a-zA-Z]*[rfRF][a-zA-Z]*[rfRF]")),
+    ("file deletion", re.compile(r"""(?:^|[\s/;&|(`'"=])(?:rm|rmdir|unlink)(?=$|[\s;&|)`'"])""")),
+    ("file deletion", re.compile(r"""\bfind\b[^;|&]*?\s-delete(?=$|[\s;&|)`'"])""")),
     ("fork bomb", re.compile(r":\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;?\s*:")),
     ("shutdown / reboot", re.compile(r"\b(shutdown|reboot|poweroff|halt)\b|\binit\s+[06]\b|\bsystemctl\s+(reboot|poweroff|halt)\b")),
     ("disk destroy", re.compile(r"\bmkfs(\.\w+)?\b|\bwipefs\b|\bdd\b[^\n]*\bof=/dev/")),
