@@ -67,8 +67,7 @@ def load_messages(path: Path) -> list[Message]:
     return messages
 
 
-def session_ids(fd):
-    names = []
+def session_activity(fd):
     for filename in os.listdir(fd):
         name, suffix = os.path.splitext(filename)
         if suffix == ".jsonl" and SESSION_ID.fullmatch(name):
@@ -77,16 +76,15 @@ def session_ids(fd):
             except FileNotFoundError:
                 continue
             if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
-                names.append(name)
-    return sorted(names, reverse=True)
+                yield info.st_mtime_ns, name
 
 
 def latest_session_name(session_dir: Path) -> str:
     with directory(session_dir) as fd:
-        names = session_ids(fd)
-    if not names:
+        latest = max(session_activity(fd), default=None)
+    if latest is None:
         raise FileNotFoundError(f"No sessions found in {session_dir}")
-    return names[0]
+    return latest[1]
 
 
 def prompt_title(prompt: str) -> str:
@@ -123,7 +121,7 @@ class SessionRecorder:
 
     def titles(self, *, include_unsaved=True):
         with directory(self.sessions_dir) as fd:
-            names = session_ids(fd)
+            names = sorted((name for _, name in session_activity(fd)), reverse=True)
             if include_unsaved and self.name not in names:
                 names.insert(0, self.name)
             titles = dict.fromkeys(names, "")
