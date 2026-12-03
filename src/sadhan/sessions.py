@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .event import Event, MessageCommitted, SessionOpened, SessionRenamed, SessionsListed
+from .event import Event, EventBus, MessageCommitted, SessionOpened, SessionRenamed, SessionSaveFailed, SessionsListed
 from .messages import Message
 from .state import State
 
@@ -107,7 +107,7 @@ def first_prompt_title(fd, name):
 
 
 class SessionRecorder:
-    def __init__(self, sessions_dir: Path, name: str | None = None) -> None:
+    def __init__(self, sessions_dir: Path, name: str | None = None, *, bus: EventBus | None = None) -> None:
         self.sessions_dir = Path(sessions_dir)
         self.sessions_dir.parent.mkdir(parents=True, exist_ok=True)
         parent = os.open(self.sessions_dir.parent, DIR_FLAGS)
@@ -117,7 +117,8 @@ class SessionRecorder:
         finally:
             os.close(parent)
         self.name = validate_id(name or new_session_name())
-        self._failed = False
+        self.bus = bus
+        self.saving_failed = False
 
     def titles(self, *, include_unsaved=True):
         with directory(self.sessions_dir) as fd:
@@ -156,7 +157,7 @@ class SessionRecorder:
                     os.unlink(temp, dir_fd=fd)
 
     def handle(self, event: Event) -> None:
-        if not isinstance(event, MessageCommitted) or self._failed:
+        if not isinstance(event, MessageCommitted) or self.saving_failed:
             return
         record = {"v": 1, "ts": datetime.now(UTC).isoformat(), "message": event.message.model_dump(mode="json")}
         try:
@@ -164,8 +165,10 @@ class SessionRecorder:
                 if event.original_prompt is not None and stream.tell() == 0:
                     record["prompt_title"] = prompt_title(event.original_prompt)
                 stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-        except OSError:
-            self._failed = True
+        except OSError as exc:
+            self.saving_failed = True
+            if self.bus is not None:
+                self.bus.emit(SessionSaveFailed(name=self.name, reason=exc.strerror or "transcript write failed"))
             logger.exception("Session write failed; recording disabled: %s", self.name)
 
 
@@ -184,7 +187,7 @@ async def sessions_command(agent, request, *, resume=False):
             history = await asyncio.to_thread(load_messages, path)
             agent.state = State(messages=history)
             recorder.name = name
-            recorder._failed = False
+            recorder.saving_failed = False
             if agent.compactor:
                 agent.compactor = await asyncio.to_thread(type(agent.compactor), agent.provider, agent.config, agent.bus)
         agent.bus.emit(SessionOpened(name=name, messages=agent.state.messages))

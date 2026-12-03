@@ -24,6 +24,7 @@ from .event import (
     RunFinished,
     SessionOpened,
     SessionRenamed,
+    SessionSaveFailed,
     SessionsListed,
     SkillInvoked,
     SkillsListed,
@@ -160,6 +161,7 @@ class TerminalUI(App):
         self.reply_text = ""
         self.tools = {}
         self.notices = []
+        self.unsaved_session = None
         self.thinking = None
         self.reasoning_text = ""
 
@@ -195,6 +197,9 @@ class TerminalUI(App):
         with Container(id="entry"):
             yield Static(WORDMARK, id="wordmark", markup=False)
             yield Static(plain(str(self.root)), id="location", markup=False)
+            self.save_warning = Static("", markup=False, classes="failed")
+            self.save_warning.display = False
+            yield self.save_warning
             yield self.status
             self.command_list = OptionList(id="commands", markup=False)
             self.command_list.display = False
@@ -285,7 +290,14 @@ class TerminalUI(App):
             self.notice("Project plugins skipped. Use --allow-project-plugins to enable trusted plugins.")
         elif isinstance(event, SessionsListed):
             self.push_screen(SessionPicker(event), self.run_selection)
+        elif isinstance(event, SessionSaveFailed):
+            self.unsaved_session = event.name
+            self.save_warning.update(plain(event.warning))
+            self.save_warning.display = True
         elif isinstance(event, SessionOpened):
+            if event.name != self.unsaved_session:
+                self.unsaved_session = None
+                self.save_warning.display = False
             self.log_view.remove_children()
             self.context = ""
             self.reply = self.thinking = None

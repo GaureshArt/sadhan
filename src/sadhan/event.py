@@ -58,6 +58,16 @@ class SessionOpened(Event):
     messages: list[Message]
 
 
+class SessionSaveFailed(Event):
+    type: Literal["session_save_failed"] = "session_save_failed"
+    name: str
+    reason: str
+
+    @property
+    def warning(self) -> str:
+        return f"Session {self.name} isn’t saving ({self.reason}). Copy unsaved messages before switching sessions or quitting."
+
+
 class SessionRenamed(Event):
     type: Literal["session_renamed"] = "session_renamed"
     name: str

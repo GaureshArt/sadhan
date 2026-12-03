@@ -1,3 +1,4 @@
+import sys
 import warnings
 from getpass import GetPassWarning, getpass
 
@@ -13,6 +14,7 @@ from .event import (
     RunFinished,
     SessionOpened,
     SessionRenamed,
+    SessionSaveFailed,
     SessionsListed,
     SkillInvoked,
     SkillsListed,
@@ -59,6 +61,8 @@ class CliRenderer:
             for name, title in event.titles.items():
                 print(f"{'*' if name == event.active else ' '} {name}  {title}")
             print("Use /sessions open ID or /sessions rename ID NEW TITLE.")
+        elif isinstance(event, SessionSaveFailed):
+            print(event.warning, file=sys.stderr, flush=True)
         elif isinstance(event, SessionOpened):
             print(f"Opened {event.name} ({len(event.messages)} messages)")
         elif isinstance(event, SessionRenamed):

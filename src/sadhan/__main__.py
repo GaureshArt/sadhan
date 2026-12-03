@@ -79,7 +79,9 @@ async def run_prompt(agent: Agent, query: str) -> int:
 async def repl(agent) -> None:
     while True:
         try:
-            query = await asyncio.to_thread(input, PROMPT)
+            recorder = getattr(agent, "recorder", None)
+            prompt = "[session isn’t saving] " + PROMPT if recorder and recorder.saving_failed else PROMPT
+            query = await asyncio.to_thread(input, prompt)
         except (EOFError, KeyboardInterrupt):
             print()
             return
@@ -161,7 +163,7 @@ async def amain(
 
         provider.choose_key = choose_key
     compactor = await asyncio.to_thread(Compactor, provider, config, bus)
-    recorder = SessionRecorder(session_dir, name=name)
+    recorder = SessionRecorder(session_dir, name=name, bus=bus)
     bus.subscribe(recorder.handle)
     agent = Agent(provider=provider, config=config, tools=host.tools, bus=bus, hooks=host.before_tool_hooks, history=history, compactor=compactor)
     agent.recorder = recorder
