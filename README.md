@@ -1,165 +1,120 @@
-# sadhan
+# Sadhan
 
-A minimal AI agent harness that connects any LLM to a real bash shell — one command per call, output fed back as real tool results, persistent session state, repeat until the task is done.
+Sadhan is a terminal coding agent for Linux. Point it at a project, give it a task, and follow the conversation as the model reads files, proposes edits, runs Bash commands, and uses their output to decide what to do next. You can inspect tool results as they arrive and resume the conversation later.
 
-Python 3.12+ · LiteLLM-backed · runs fully local with Ollama · pre-release alpha
+**Status:** Alpha · **Runtime:** Python 3.12+ · **License:** MIT
 
----
-
-## The loop
-
-1. The conversation, plus the currently open tool schemas, is sent to the model.
-2. The model either calls a tool or sends a final message (done).
-3. Each call is schema-validated, checked by before-tool hooks, then executed in a persistent shell.
-4. Every result — success, error, veto — is fed back into the model's history.
-5. Two budgets keep runs bounded: `max_steps` (total tool calls) and `max_consecutive_errors` (consecutive failures, refreshed by a clean step).
-
-Design decisions are written up in [Demystifying AI Harnesses](https://blog.gauresh.art/demystifying-ai-harnesses).
+[Quick start](#quick-start) · [Commands](#commands) · [Models and keys](#models-and-keys) · [Architecture](#architecture) · [Contributing](CONTRIBUTING.md)
 
 ## Quick start
 
+You need Linux, Bash, Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), and access to a model that supports tool calls. From a terminal, install Sadhan from source and open it in its own checkout for a first run.
+
 ```bash
-uv sync
+git clone https://github.com/GaureshArt/sadhan.git
+cd sadhan
+uv sync --locked
+source .venv/bin/activate
+sadhan
+```
+
+1. Type `/models`. Search for a model your account can use, press Enter, and choose credentials. The startup model is `openrouter/deepseek/deepseek-v4.1-flash-1017`.
+2. Try **“Read @pyproject.toml and explain how this project installs the sadhan command.”** Expand a tool row to inspect what the agent read.
+3. Type `/exit`, start `sadhan` again in the same directory, and choose `/resume`. Search for words from your first prompt to reopen the conversation.
+
+To work on another repository, run `sadhan --cwd /path/to/project`. To make the command available outside the activated environment, run `uv tool install --editable .` from the Sadhan checkout.
+
+### Use a local model with Ollama
+
+With an Ollama server running, pull a tool-capable model and select its local route explicitly. For example:
+
+```bash
 ollama pull qwen3.5:4b
-.venv/bin/sadhan --cwd /path/to/project
+sadhan --model ollama_chat/qwen3.5:4b --no-web
 ```
 
-To put `sadhan` on your PATH from a checkout:
+For a remote Ollama server, add `--api-base http://HOST:11434`. To enable context compaction for Ollama, pass `--context-window` with the token limit configured on that server.
+
+## Commands
+
+Type `/` in the terminal UI to search built-in commands and installed skills by name or description. Use ↑/↓ to move, Enter to select, and Esc to dismiss. During a run, Esc cancels the active task.
+
+| Command | What you can do |
+| --- | --- |
+| `/models` | Search the LiteLLM catalog, choose a model, cycle available reasoning effort levels with Tab, and select credentials. |
+| `/sessions` | Filter sessions in this project by title or ID. Enter opens a session. F2 renames it. |
+| `/resume` | Pick a saved conversation from the current project and continue it. |
+| `/skills` | Browse project skills, preview their instructions or description, and insert a skill into the prompt. |
+| `/review Focus on error handling` | Invoke a project skill named `review` with an optional request. |
+| `/exit` | Quit Sadhan. Ctrl+D also exits the terminal UI. |
+
+### Other ways to run
 
 ```bash
-uv tool install --editable .
+sadhan --plain                            # Line-oriented interactive prompt
+sadhan "Summarize the working-tree diff"  # Run one task and exit
+sadhan --continue                         # Open the latest saved session in this project
+sadhan --resume SESSION_ID                # Open a specific session
+sadhan --help                             # Show all CLI options
 ```
 
-A session:
+In plain mode, use `/models MODEL [EFFORT]`, `/sessions open ID`, or `/sessions rename ID NEW TITLE`. One-shot mode returns a nonzero exit code on failure and denies Bash commands that require interactive approval.
 
-```
-sadhan> run "echo hello", then stop.
+## Models and keys
 
-Step 1 started.
-Tool Invoked: bash
-Tool Result: hello
-Step 2 started.
-Done.
-```
+Model IDs determine the route. For example, `gpt-4o` uses OpenAI and `openrouter/openai/gpt-4o` uses OpenRouter. The picker lists catalog models across providers. Your account and endpoint determine which ones you can call.
 
-## CLI
+| Credential choice | When to use it |
+| --- | --- |
+| **Use provider default credentials** | Let LiteLLM use the provider’s configured authentication. For OpenRouter this commonly reads `OPENROUTER_API_KEY`. |
+| **Environment** | Select a configured environment variable by name. |
+| **Paste a new API key** | Enter the key in the masked field and give it a name such as `Work`. It overrides the environment key for subsequent requests. |
+| **Session / Saved** | Reuse a named key for the selected provider and endpoint. Session keys last until exit. Select **Save in desktop keyring** when entering a key to reuse it after restarting. |
 
+If authentication fails, reopen `/models` and choose another key. The next model request checks access. Persistent key storage uses the Linux Secret Service desktop keyring. On a headless machine, use an environment variable or a session-only key.
 
-| Flag         | Default                  | Meaning                                                                 |
-| ------------ | ------------------------ | ----------------------------------------------------------------------- |
-| `--model`    | `ollama_chat/qwen3.5:4b` | Any LiteLLM model id (`llama3.2`, `openai/gpt-…`, `anthropic/claude-…`) |
-| `--api-base` | —                        | Endpoint override, e.g. a remote Ollama host                            |
-| `--cwd`      | current dir              | The project directory the agent works in                                |
+## Files, history, and context
 
+- **File mentions.** Type `@src/main.py` or `@"docs/my notes.md"` to include a file in your prompt. The UI offers path completion with →. Each prompt can mention up to five files. The first page of each file becomes part of the provider request and the saved conversation.
+- **Sessions.** Transcripts live in `.sadhan/sessions/` under the selected project. The first prompt supplies the default title, and manual renames take precedence. Resume restores the conversation history. A new Sadhan process starts a fresh Bash shell.
+- **Context window.** The terminal shows estimated usage and capacity when available. Sadhan checks model metadata, including OpenRouter’s catalog for missing route limits. Near the configured threshold, it attempts to summarize earlier turns while keeping recent messages. Use `--context-window 32768`, for example, to match a custom deployment or supply a missing limit.
+- **Web access.** Set `TINYFISH_API_KEY` to enable the optional TinyFish search and fetch tools. Use `--no-web` to omit them. Use `--no-files` to omit the built-in read, edit, and write tools.
 
-Cloud credentials come from the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …), the standard LiteLLM way. Text streams in real time; more UI polish is planned.
+## Execution and trust
 
-## Safety
+**Run Sadhan in a workspace you trust.** Bash runs with your operating-system permissions. The project directory is its starting directory, and the shell can access files elsewhere that your account can access. Disabling the file or web tools leaves Bash available.
 
-- One command per call: schema-validated, executed in a persistent shell with sentinel-based output capture, a 1 MB output ceiling, and a per-command timeout (120 s default — on timeout the shell restarts, `cd` state is lost).
-- The child shell's environment is scrubbed of credential-looking variables and `BASH_ENV`.
-- **Policy is plugin territory**: `before_tool` hooks veto calls before execution. Vetoes return a `[BLOCKED] <reason>` tool result, so the model learns why and self-corrects — vetoes never count against the error budget.
-- A first-party veto hook ships with the repo (`.sadhan/plugins/bash_safety.py`), blocking:
-  - privilege escalation (`sudo`, `su`, `doas`)
-  - recursive force-deletes
-  - fork bombs
-  - shutdown / reboot / halt / `systemctl` power actions
-  - disk destroyers (`mkfs`, `wipefs`, `dd of=/dev/…`)
-  - pipe-to-shell remote execution (`curl … | sh`)
+The shell preserves its working directory and exported variables between tool calls. A timeout or interruption restarts it. Sadhan strips credential-looking environment variables from the child shell and asks before Bash commands matching patterns such as privilege escalation or recursive force deletion. These checks cover specific patterns. Review proposed commands and changes, especially when working with sensitive data. Transcripts can contain file contents, prompts, and tool output.
 
-A blocklist is a speed bump, not enforcement — interpreters, heredocs, and base64 pipes route around patterns. Directory confinement is prompt-based, with a subprocess sandbox on the roadmap.
+## Extend Sadhan
 
-## Plugins
+**Markdown skills** package a repeatable procedure in the project. To create `/review`, save this as `.sadhan/skills/review/SKILL.md`:
 
-Plugins are plain `.py` files with one entry point. Load order (first wins on name clashes):
-
-1. built-in tools (`bash` registers first)
-2. `~/.sadhan/plugins/` — your personal set, every project
-3. `<project>/.sadhan/plugins/` — repo-local, commit-able
-
-```python
-# ~/.sadhan/plugins/my_guard.py
-def register(host):
-    async def veto(call):
-        if call.name != "bash":
-            return None                      # abstain: not my tool
-        if "rm -rf" in call.input.get("command", ""):
-            return "destructive delete"      # vetoes the call
-        return None                          # no opinion: call runs
-    host.before_tool(veto)
+```markdown
+---
+description: Review the working-tree diff for regressions.
+---
+Read the diff. For each finding, identify the affected file and explain how a user would encounter the problem.
 ```
 
-- `register(host)` runs once at startup; plugins may add tools (`host.add_tool`) and hooks (`host.before_tool`).
-- Tools subclass `Tool`: `name`, `description`, Pydantic `params` (becomes the JSON schema the model sees), `async run(args)`.
-- Hooks run in registration order on every call; the first to return a reason blocks, the rest are skipped.
-- Plugins are more than tools: hooks are the seam for policy, audit, and redaction over any tool — including ones that don't exist yet.
-- Broken plugins are logged and skipped; missing dependencies surface as a clear import error and are never auto-installed. **Plugins are code you trust** — they run with your rights.
+Use 1–64 lowercase letters, digits, or hyphens for the skill name, beginning with a letter or digit. Built-in command names are reserved. Skill files support up to 16 KiB of UTF-8 text. A single-line description of up to 200 printable characters lets Sadhan advertise the skill to the model. At startup it advertises up to 32 described skills in alphabetical order.
 
-## Configuration
+**Python plugins** extend the runtime through `register(host)`. A plugin can register a tool with `host.add_tool(...)` or intercept tool calls with `host.before_tool(...)`. Personal plugins in `~/.sadhan/plugins/` load at startup. To load trusted project plugins from `.sadhan/plugins/`, launch with `--allow-project-plugins`. Python executes at import time with your account’s permissions. [Plugin host](src/sadhan/plugins.py) · [Built-in approval hook](src/sadhan/hooks/bash_approval.py)
 
-Defaults live in `src/sadhan/config.py` (frozen, validated).
+## Architecture
 
+| Component | Responsibility |
+| --- | --- |
+| [Agent loop](src/sadhan/agent.py) | Sends conversation history and tool schemas to the model, runs requested tools through hooks, and feeds results into the next step. |
+| [Provider adapter](src/sadhan/provider.py) | Translates messages and tool calls to LiteLLM, streams responses, and estimates tokens. |
+| [Tool registry](src/sadhan/tools/registry.py) | Publishes tool schemas and looks up registered tools by name. Bash, files, and optional web tools live alongside it. |
+| [Events](src/sadhan/event.py) | Connect model output, tool activity, and committed messages to the terminal renderers and session recorder. |
+| [Session recorder](src/sadhan/sessions.py) and [compactor](src/sadhan/compaction.py) | Persist messages as JSONL and manage the history that fits into subsequent model requests. |
 
-| Field                    | Default  | Effect                                          |
-| ------------------------ | -------- | ----------------------------------------------- |
-| `max_steps`              | 100      | Tool-call budget per run                        |
-| `max_consecutive_errors` | 5        | Consecutive-failure budget                      |
-| `command_timeout`        | 120 s    | Per-command timeout                             |
-| `system_prompt`          | built-in | Directory boundary + one-command-per-call rules |
-| `working_dir`            | cwd      | The shell's working base                        |
+For the reasoning behind the agent loop, see [Demystifying AI Harnesses](https://blog.gauresh.art/demystifying-ai-harnesses).
 
+## Issues and contributions
 
-## Project layout
+Found a bug or have a feature in mind? Search existing issues first. For a bug, include a minimal reproduction and the model route. For a feature, describe the task you want to complete and what success would look like. Remove credentials and private project data from examples. [Search issues](https://github.com/GaureshArt/sadhan/issues) · [Open an issue](https://github.com/GaureshArt/sadhan/issues/new/choose) · [Contributor guide](CONTRIBUTING.md)
 
-```
-src/sadhan/
-├── __main__.py     wiring + REPL
-├── agent.py        the loop: model → hooks → tools → observe → repeat
-├── provider.py     LiteLLM streaming adapter
-├── messages.py     block-based conversation model (text / tool_use / tool_result)
-├── event.py        typed events + EventBus with handler isolation
-├── cli.py          CLI event renderer
-├── state.py        per-run state, schema-versioned
-├── config.py       validated defaults + system prompt
-├── plugins.py      PluginHost + drop-in loader
-└── tools/
-    ├── base.py     Tool / Hook contracts
-    ├── registry.py tool registry
-    ├── shell.py    persistent bash: sentinel capture, env scrub, timeouts
-    └── bash.py     the bash tool
-```
-
-The event bus is the seam between the loop and observation — renderers, sessions, and dashboards subscribe; the loop never knows they exist.
-
-## Limitations
-
-- Directory confinement is prompt-based, not syscall-based.
-- No session persistence or context compaction yet.
-- Completion is judged by the model stopping tool calls, not verified against evidence.
-- The CLI is functional, not polished.
-
-## Roadmap
-
-- [ ] Human-approval hooks (ask / allow / deny on flagged commands)
-- [ ] Session persistence (JSONL per working directory)
-- [ ] Context compaction and token accounting
-- [ ] Subprocess sandbox 
-- [ ] MCP client support
-- [ ] Per-model reasoning options
-
-## Development
-
-```bash
-ruff check && ruff format
-python -m pytest -q
-```
-
-Gate before committing: `ruff check && python -m pytest -q && python -c "import sadhan.__main__"`.
-
-## Why "sadhan"
-
-From the Sanskrit root साध्, "to accomplish" — the means by which something gets done. Models often can't finish real work alone. Wrapped in sadhan, they have the means.
-
-## License
-
-MIT
+Sadhan is distributed under the [MIT License](LICENSE).
