@@ -29,7 +29,7 @@ def register(host, *, interactive: bool = True, confirm=None):
         if call.name != "bash":
             return None
 
-        cmd = _COLLAPSE_SPACES.sub(" ", call.input.get("command", ""))
+        cmd = call.input.get("command", "")
         category = _classify(cmd)
         if category is None:
             return None
@@ -37,12 +37,12 @@ def register(host, *, interactive: bool = True, confirm=None):
         if not interactive:
             return "Approval required. One-shot mode cannot prompt for Bash approval."
         if confirm is not None:
-            allowed = await confirm(category, call.input["command"])
+            allowed = await confirm(category, cmd)
             return None if allowed else "user declined"
         if not sys.stdin.isatty():
             return "approval required; stdin is not a terminal (auto-denied)"
 
-        label = (cmd[:80] + "…") if len(cmd) > 80 else cmd
+        label = ascii(cmd)[1:-1]
         try:
             answer = await asyncio.to_thread(input, f"\nsadhan wants to run [{category}]: {label}\n  Allow? [y/N] ")
         except EOFError:
