@@ -185,6 +185,9 @@ async def sessions_command(agent, request, *, resume=False):
         if name != recorder.name:
             path = recorder.sessions_dir / (name + ".jsonl")
             history = await asyncio.to_thread(load_messages, path)
+            bash = getattr(agent, "tools", {}).get("bash")
+            if bash is not None:
+                await bash.close()
             agent.state = State(messages=history)
             recorder.name = name
             recorder.saving_failed = False
