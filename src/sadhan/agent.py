@@ -1,10 +1,28 @@
 import asyncio
 
-from litellm.exceptions import AuthenticationError
+from litellm.exceptions import APIConnectionError, AuthenticationError, ContextWindowExceededError, Timeout
 
 from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
 from .messages import Message, TextBlock, ToolResultBlock
 from .state import State
+
+
+def provider_failure(exc):
+    status = getattr(exc, "status_code", None)
+    if isinstance(exc, AuthenticationError) or status == 401:
+        return "Provider authentication failed. Use /models to change credentials.", False
+    if isinstance(exc, ContextWindowExceededError) or status == 413:
+        return "Request exceeds the model limit. Shorten the prompt or choose a larger context window with /models.", False
+    if getattr(exc, "rate_limit_type", None) == "budget" or getattr(exc, "code", None) == "insufficient_quota":
+        return "Provider quota exhausted. Check the account budget or choose another provider with /models.", False
+    if status in (403, 404):
+        return "Model or endpoint unavailable for these credentials. Check /models and the API base.", False
+    server_error = isinstance(status, int) and 500 <= status < 600
+    if isinstance(exc, (APIConnectionError, Timeout, ConnectionError, TimeoutError)) or status in (408, 429) or server_error:
+        return f"Temporary provider failure ({status or type(exc).__name__}).", True
+    if isinstance(status, int) and 400 <= status < 500:
+        return f"Provider rejected the request (HTTP {status}). Check the selected model and request settings.", False
+    return str(exc) or type(exc).__name__, False
 
 
 class Agent:
@@ -101,6 +119,7 @@ class Agent:
     async def run(self, user_query: str, *, original_prompt: str | None = None):
         self._commit(Message.user(user_query), original_prompt)
         self.state.status = "running"
+        retry_delay = 0
         while True:
             self.state.step += 1
             self.bus.emit(StepStarted(step=self.state.step))
@@ -110,32 +129,37 @@ class Agent:
                 self.bus.emit(RunFinished(status="error"))
                 return None
             try:
+                if retry_delay:
+                    await asyncio.sleep(retry_delay)
+                    retry_delay = 0
                 done = await self._step()
                 failed = self._is_step_tool_failed
                 self._is_step_tool_failed = False
-                if failed:
-                    raise Exception("Tool Called Failed. Trying again.")
             except asyncio.CancelledError:
                 self._is_step_tool_failed = False
                 self.state.status = "cancelled"
                 self.bus.emit(RunFinished(status="cancelled"))
                 raise
-            except AuthenticationError:
-                self.state.record_error()
-                self.state.status = "error"
-                self.bus.emit(ErrorOccurred(error="Provider authentication failed. Use /models to change credentials."))
-                self.bus.emit(RunFinished(status="error"))
-                return None
             except Exception as exc:
                 self.state.record_error()
-                self.bus.emit(ErrorOccurred(error=str(exc)))
+                message, temporary = provider_failure(exc)
+                if temporary and self.state.consecutive_errors < self.config.max_consecutive_errors and self.state.step < self.config.max_steps:
+                    retry_delay = min(2 ** (self.state.consecutive_errors - 1), 8)
+                    self.bus.emit(ErrorOccurred(error=f"{message} Retrying in {retry_delay}s."))
+                    continue
+                self.bus.emit(ErrorOccurred(error=message))
+                self.state.status = "error"
+                self.bus.emit(RunFinished(status="error"))
+                return None
+            if failed:
+                self.state.record_error()
+                self.bus.emit(ErrorOccurred(error="Tool call failed."))
                 if self.state.consecutive_errors >= self.config.max_consecutive_errors:
                     self.state.status = "error"
                     self.bus.emit(RunFinished(status="error"))
                     return None
                 continue
-            else:
-                self.state.reset_error()
+            self.state.reset_error()
             if done:
                 self.state.status = "done"
                 final = self.state.last_assistant

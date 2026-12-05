@@ -133,7 +133,7 @@ class LiteLLMProvider(Provider):
         self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None
     ) -> ChatResult:
         wire = self._to_wire(messages=messages, system_prompt=system_prompt)
-        kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True}
+        kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True, "max_retries": 0}
         chunks = []
         if self.api_key:
             kwargs["api_key"] = self.api_key.get_secret_value()
