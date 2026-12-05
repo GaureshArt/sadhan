@@ -24,6 +24,7 @@ from .event import (
     ToolFinished,
     ToolStarted,
 )
+from .terminal import plain
 
 
 class CliRenderer:
@@ -36,22 +37,22 @@ class CliRenderer:
             self._mid_line = False
 
         if isinstance(event, TextDelta):
-            print(event.delta, end="", flush=True)
+            print(plain(event.delta), end="", flush=True)
             self._mid_line = True
         elif isinstance(event, ToolStarted):
-            print(f"Tool Invoked: {event.call.name}")
+            print(plain(f"Tool Invoked: {event.call.name}"))
         elif isinstance(event, ToolFinished):
             if event.result.is_error:
-                print(f"Tool failed: {event.result.content}")
+                print(plain(f"Tool failed: {event.result.content}"))
             else:
-                print(f"Tool Result: {event.result.content}")
+                print(plain(f"Tool Result: {event.result.content}"))
         elif isinstance(event, StepStarted):
             print(f"Step {event.step} started.")
         elif isinstance(event, RunFinished):
             if event.status != "done":
                 print(f"Run {event.status}.")
         elif isinstance(event, ErrorOccurred):
-            print(f"Error: {event.error}")
+            print(plain(f"Error: {event.error}"))
         elif isinstance(event, ProjectPluginsSkipped):
             print("Project Python plugins skipped. Start Sadhan with --allow-project-plugins to load them if you trust this project.")
         elif isinstance(event, SessionsListed):
@@ -59,25 +60,25 @@ class CliRenderer:
                 print("No saved sessions in this project.")
                 return
             for name, title in event.titles.items():
-                print(f"{'*' if name == event.active else ' '} {name}  {title}")
+                print(plain(f"{'*' if name == event.active else ' '} {name}  {title}"))
             print("Use /sessions open ID or /sessions rename ID NEW TITLE.")
         elif isinstance(event, SessionSaveFailed):
-            print(event.warning, file=sys.stderr, flush=True)
+            print(plain(event.warning), file=sys.stderr, flush=True)
         elif isinstance(event, SessionOpened):
-            print(f"Opened {event.name} ({len(event.messages)} messages)")
+            print(plain(f"Opened {event.name} ({len(event.messages)} messages)"))
         elif isinstance(event, SessionRenamed):
-            print(f"Renamed {event.name} to {event.title}")
+            print(plain(f"Renamed {event.name} to {event.title}"))
         elif isinstance(event, ModelsListed):
-            print(event.source)
+            print(plain(event.source))
             for model, levels in event.models.items():
-                print(f"{'*' if model == event.active else ' '} {model}   {' / '.join(levels)}")
+                print(plain(f"{'*' if model == event.active else ' '} {model}   {' / '.join(levels)}"))
             print("Use /models MODEL [EFFORT] to switch.")
         elif isinstance(event, ModelChanged):
-            print(f"Model: {event.model} · effort {event.effort}")
+            print(plain(f"Model: {event.model} · effort {event.effort}"))
         elif isinstance(event, SkillsListed):
-            print("\n".join(f"/{name}" for name in event.names) or "No project skills installed.")
+            print(plain("\n".join(f"/{name}" for name in event.names) or "No project skills installed."))
         elif isinstance(event, SkillInvoked):
-            print(f"Using skill /{event.name}")
+            print(plain(f"Using skill /{event.name}"))
         elif isinstance(event, TokenUsageReported):
             print(
                 f"Tokens IN:{event.prompt_tokens} / OUT: {event.completion_tokens} | "
@@ -94,12 +95,12 @@ class CliRenderer:
 def choose_model_key(model, route, base, session_keys):
     keys = ProviderKeys(route, base, session_keys)
     choices, warning = keys.choices()
-    print(f"{model} · Credentials for {route} · {keys.destination}")
+    print(plain(f"{model} · Credentials for {route} · {keys.destination}"))
     if warning:
-        print(warning)
+        print(plain(warning))
     for index, (kind, name) in enumerate(choices, 1):
         label = name if kind in ("default", "new") else f"{kind} · {name}"
-        print(f"{index}. {label}")
+        print(plain(f"{index}. {label}"))
     try:
         answer = input("Choose a number, or press Enter to cancel: ").strip()
         if not answer:

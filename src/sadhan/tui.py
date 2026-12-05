@@ -39,17 +39,13 @@ from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
 from .session_picker import SessionPicker
 from .skills import list_skills, read_skill
+from .terminal import plain
 
 WORDMARK = """                  █  █
 ▄▀▀▀▀   ▀▀▀▄  ▄▀▀▀█  █▀▀▀▄   ▀▀▀▄  █▀▀▀▄
  ▀▀▀▄  ▄▀▀▀█  █   █  █   █  ▄▀▀▀█  █   █
 ▀▀▀▀    ▀▀▀▀   ▀▀▀▀  ▀   ▀   ▀▀▀▀  ▀   ▀"""
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-CONTROLS = {i: "�" for i in (*range(32), *range(127, 160)) if i not in (9, 10)}
-
-
-def plain(value: str) -> str:
-    return value.translate(CONTROLS)
 
 
 BUILTIN_COMMANDS = {
