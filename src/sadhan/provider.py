@@ -114,8 +114,8 @@ class LiteLLMProvider(Provider):
             return {}
         try:
             parsed = json.loads(raw)
-        except json.JSONDecodeError:
-            logger.warning("Invalid tool arguments from model: %r", raw)
+        except json.JSONDecodeError as exc:
+            logger.warning("Invalid tool arguments from model at character %d (length %d)", exc.pos, len(raw))
             return {}
         return parsed if isinstance(parsed, dict) else {}
 
