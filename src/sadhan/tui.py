@@ -1,5 +1,6 @@
 import asyncio
 import re
+from difflib import unified_diff
 from functools import partial
 from pathlib import Path
 
@@ -71,6 +72,15 @@ def command_descriptions(root):
             continue
         commands[name] = plain(description or body.strip().splitlines()[0][:240])
     return commands
+
+
+def edit_diff(call: ToolUseBlock) -> str:
+    before = call.input.get("old_text")
+    after = call.input.get("new_text")
+    if not isinstance(before, str) or not isinstance(after, str) or before == after:
+        return ""
+    lines = unified_diff(before.splitlines(keepends=True), after.splitlines(keepends=True), fromfile="before (excerpt)", tofile="after (excerpt)")
+    return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of excerpt\n" for line in lines)
 
 
 class FileSuggester(Suggester):
@@ -254,18 +264,22 @@ class TerminalUI(App):
         title = plain(f"{call.name}   {argument}").replace("\n", " ")[:180]
         output = Static("Waiting for result…", markup=False)
         row = Collapsible(output, title="▣  " + escape(title), collapsed_symbol="›", expanded_symbol="⌄")
-        self.tools[call.id] = row, output, title, call.name
+        self.tools[call.id] = row, output, title, call
         self.append(row)
         self.activity = f"Running {call.name}"
 
     def finish_tool(self, result):
         entry = self.tools.pop(result.tool_use_id, None)
         if entry:
-            row, output, title, name = entry
-            failed = result.is_error or (name == "bash" and re.search(r"\n\[exit code: -?[1-9]\d*\]\Z", result.content))
+            row, output, title, call = entry
+            failed = result.is_error or (call.name == "bash" and re.search(r"\n\[exit code: -?[1-9]\d*\]\Z", result.content))
             row.title = ("×  " if failed else "☒  ") + escape(title)
             row.add_class("failed" if failed else "complete")
             content = result.content
+            if call.name == "edit_file" and not failed:
+                diff = edit_diff(call)
+                if diff:
+                    content += "\n\n" + diff
             if len(content) > 12000:
                 content = content[:6000] + "\n… output shortened …\n" + content[-6000:]
             output.update(plain(content) or "(no output)")
