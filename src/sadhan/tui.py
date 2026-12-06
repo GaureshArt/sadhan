@@ -83,6 +83,44 @@ def edit_diff(call: ToolUseBlock) -> str:
     return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of excerpt\n" for line in lines)
 
 
+ADDITION = "#90d6a1"
+REMOVAL = "#f0a49d"
+
+
+def file_change_view(call, result):
+    path = escape(plain(str(call.input.get("path", ""))).replace("\n", " "))
+    creating = call.name == "write_file"
+    if result.is_error:
+        return f"{'Create' if creating else 'Edit'} failed  [bold]{path}[/]", None
+    if creating:
+        content = call.input.get("content")
+        if not isinstance(content, str):
+            return f"Created  [bold]{path}[/]", None
+        lines = ["+" + line for line in content.splitlines()]
+    else:
+        # Skip the two unified diff headers when counting changes.
+        lines = edit_diff(call).splitlines()[2:]
+        if not lines:
+            return f"Unchanged  [bold]{path}[/]", None
+    added = sum(line.startswith("+") for line in lines)
+    removed = sum(line.startswith("-") for line in lines)
+    title = f"{'Created' if creating else 'Edited'}  [bold]{path}[/]   [{ADDITION}]+{added}[/]"
+    if not creating:
+        title += f"  [{REMOVAL}]-{removed}[/]"
+    preview = Text()
+    size = 0
+    for line in lines:
+        style = ADDITION if line.startswith("+") else REMOVAL if line.startswith("-") else "#acaca6"
+        remaining = 12000 - size
+        if remaining <= len(line):
+            preview.append(plain(line[:remaining]), style=style)
+            preview.append("\n… preview shortened", style="dim")
+            break
+        preview.append(plain(line) + "\n", style=style)
+        size += len(line) + 1
+    return title, preview
+
+
 class FileSuggester(Suggester):
     def __init__(self, root):
         super().__init__(use_cache=False, case_sensitive=True)
@@ -252,7 +290,7 @@ class TerminalUI(App):
             if isinstance(block, ToolUseBlock):
                 self.start_tool(block)
             elif isinstance(block, ToolResultBlock):
-                self.finish_tool(block)
+                self.finish_tool(block, replay=True)
             elif isinstance(block, TextBlock):
                 if message.role == "user":
                     self.line("›  " + block.text, "request")
@@ -268,7 +306,7 @@ class TerminalUI(App):
         self.append(row)
         self.activity = f"Running {call.name}"
 
-    def finish_tool(self, result):
+    def finish_tool(self, result, *, replay=False):
         entry = self.tools.pop(result.tool_use_id, None)
         if entry:
             row, output, title, call = entry
@@ -276,13 +314,17 @@ class TerminalUI(App):
             row.title = ("×  " if failed else "☒  ") + escape(title)
             row.add_class("failed" if failed else "complete")
             content = result.content
-            if call.name == "edit_file" and not failed:
-                diff = edit_diff(call)
-                if diff:
-                    content += "\n\n" + diff
-            if len(content) > 12000:
-                content = content[:6000] + "\n… output shortened …\n" + content[-6000:]
-            output.update(plain(content) or "(no output)")
+            preview = None
+            if call.name in {"edit_file", "write_file"}:
+                row.title, preview = file_change_view(call, result)
+            if preview:
+                output.update(preview)
+                if not replay and preview.plain.count("\n") <= 12 and len(preview) <= 1200:
+                    row.collapsed = False
+            else:
+                if len(content) > 12000:
+                    content = content[:6000] + "\n… output shortened …\n" + content[-6000:]
+                output.update(plain(content) or "(no output)")
             if failed:
                 row.collapsed = False
         self.activity = "Working"

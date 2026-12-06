@@ -76,7 +76,7 @@ If authentication fails, reopen `/models` and choose another key. The next model
 
 ## Files, history, and context
 
-Expand a successful `edit_file` row to see the replaced excerpt. Lines starting with `-` were removed and lines starting with `+` were added. The diff is also available when you reopen the conversation.
+File-change rows show the project-relative path and line counts. Green `+` lines show additions and red `-` lines show removals. Small changes open automatically as you work. Expand larger edits or changes in a resumed conversation to inspect the preview.
 
 - **File mentions.** Type `@src/main.py` or `@"docs/my notes.md"` to include a file in your prompt. The UI offers path completion with →. Each prompt can mention up to five files. The first page of each file becomes part of the provider request and the saved conversation.
 - **Sessions.** Transcripts live in `.sadhan/sessions/` under the selected project. The first prompt supplies the default title, and manual renames take precedence. Resume restores the conversation history. A new Sadhan process starts a fresh Bash shell. If a transcript write fails, Sadhan keeps the conversation open and displays a persistent warning. Copy any unsaved messages before switching sessions or quitting.
