@@ -11,6 +11,7 @@ from litellm.exceptions import AuthenticationError
 from .config import Config
 from .event import ContextCompacted, EventBus, GaugeReported
 from .messages import Message, TextBlock, ToolResultBlock, ToolUseBlock
+from .provider import CostLimitError
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +168,7 @@ class Compactor:
                 system_prompt=SUMMARY_SYSTEM,
             )
             return result.message.text.strip()[:SUMMARY_CHARS] or None
-        except AuthenticationError:
+        except (AuthenticationError, CostLimitError):
             raise
         except Exception:
             logger.exception("summarizer failed; truncating instead")

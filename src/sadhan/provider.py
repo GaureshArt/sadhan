@@ -1,4 +1,5 @@
 import json
+import math
 from collections.abc import Callable
 from contextlib import aclosing, contextmanager
 from logging import getLogger
@@ -31,6 +32,10 @@ def redact_key_errors(key):
         raise
 
 
+class CostLimitError(RuntimeError):
+    pass
+
+
 class Usage(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -50,6 +55,8 @@ class Provider:
 
 class LiteLLMProvider(Provider):
     def __init__(self, model: str, api_base: str | None = None) -> None:
+        self.max_cost: float | None = None
+        self.spent = 0.0
         self.model: str = model
         self.initial_model = model
         self.initial_base = api_base
@@ -119,6 +126,29 @@ class LiteLLMProvider(Provider):
             return {}
         return parsed if isinstance(parsed, dict) else {}
 
+    def reset_budget(self, max_cost: float) -> None:
+        self.max_cost = max_cost
+        self.spent = 0.0
+
+    def _charge(self, response, chunks) -> None:
+        try:
+            cost = getattr(getattr(response, "usage", None), "cost", None)
+            if cost is None:
+                for chunk in reversed(chunks):
+                    cost = getattr(getattr(chunk, "usage", None), "cost", None)
+                    if cost is not None:
+                        break
+            if cost is None:
+                if self._collect_usage(response) is None:
+                    raise ValueError
+                cost = litellm.completion_cost(completion_response=response, model=self.model)
+            cost = float(cost)
+            if not math.isfinite(cost) or cost < 0:
+                raise ValueError
+        except Exception:
+            raise CostLimitError("Cannot determine request cost. Stopping because --max-cost is set.") from None
+        self.spent += cost
+
     def _collect_usage(self, response: Any) -> Usage | None:
         raw = getattr(response, "usage", None)
         if raw is None:
@@ -132,8 +162,12 @@ class LiteLLMProvider(Provider):
     async def chat(
         self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None
     ) -> ChatResult:
+        if self.max_cost is not None and self.spent >= self.max_cost:
+            raise CostLimitError(f"Cost limit reached (${self.spent:.6f} spent, ${self.max_cost:g} limit).")
         wire = self._to_wire(messages=messages, system_prompt=system_prompt)
         kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True, "max_retries": 0}
+        if self.max_cost is not None:
+            kwargs["stream_options"] = {"include_usage": True}
         chunks = []
         if self.api_key:
             kwargs["api_key"] = self.api_key.get_secret_value()
@@ -162,6 +196,8 @@ class LiteLLMProvider(Provider):
 
         if response is None:
             raise RuntimeError("Model returned an empty stream")
+        if self.max_cost is not None:
+            self._charge(response, chunks)
         return ChatResult(message=self._from_response(response), usage=self._collect_usage(response))
 
     def estimate_tokens(self, messages: list[Message], tools: list[dict], system_prompt: str | None) -> int:

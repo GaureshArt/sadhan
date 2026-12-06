@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import math
 import os
 import sys
 from pathlib import Path
@@ -75,9 +76,6 @@ async def run_prompt(agent: Agent, query: str) -> int:
         agent.bus.emit(ErrorOccurred(error=f"File mention: {exc}"))
         return 1
 
-    agent.state.step = 0
-    agent.state.consecutive_errors = 0
-
     if query == user_query:
         reply = await agent.run(query)
     else:
@@ -114,8 +112,15 @@ async def amain(
     allow_project_plugins: bool = False,
     prompt: str | None = None,
     plain: bool = False,
+    max_steps: int = 100,
+    max_tool_calls: int | None = None,
+    timeout: float | None = None,
+    max_cost: float | None = None,
 ) -> int:
-    config = Config(model=model, api_base=api_base, working_dir=workdir, context_window=context_window)
+    config = Config(
+        model=model, api_base=api_base, working_dir=workdir, context_window=context_window,
+        max_steps=max_steps, max_tool_calls=max_tool_calls, timeout=timeout, max_cost=max_cost,
+    )
     session_dir = workdir / ".sadhan" / "sessions"
 
     bus = EventBus()
@@ -199,12 +204,20 @@ def main() -> int:
     group.add_argument("--resume")
     group.add_argument("--continue", action="store_true", dest="cont")
     parser.add_argument("--context-window", type=int)
+    parser.add_argument("--max-steps", "--max-iterations", type=int, default=100, help="iterations per prompt including retries (default: 100)")
+    parser.add_argument("--max-tool-calls", type=int, help="maximum tool calls per prompt")
+    parser.add_argument("--timeout", type=float, help="wall-clock seconds per agent run")
+    parser.add_argument("--max-cost", type=float, help="stop further model requests at this USD cost per prompt")
     parser.add_argument("--no-web", action="store_true", help="disable web_search and web_fetch")
     parser.add_argument("--no-files", action="store_true", help="disable read_file, edit_file and write_file")
     parser.add_argument("--allow-project-plugins", action="store_true", help="load trusted Python plugins from this project's .sadhan/plugins/")
 
     args = parser.parse_args()
 
+    for name in ("max_steps", "max_tool_calls", "timeout", "max_cost"):
+        value = getattr(args, name)
+        if value is not None and (value <= 0 or (isinstance(value, float) and not math.isfinite(value))):
+            parser.error(f"--{name.replace('_', '-')} must be a positive finite number")
     if not args.cwd.is_dir():
         parser.error(f"--cwd: {args.cwd} is not a directory")
     prompt = args.prompt.strip() if args.prompt is not None else None
@@ -224,6 +237,10 @@ def main() -> int:
                 allow_project_plugins=args.allow_project_plugins,
                 prompt=prompt,
                 plain=args.plain,
+                max_steps=args.max_steps,
+                max_tool_calls=args.max_tool_calls,
+                timeout=args.timeout,
+                max_cost=args.max_cost,
             )
         )
     except KeyboardInterrupt:

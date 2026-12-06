@@ -82,6 +82,15 @@ class Agent:
             return True
         results = []
         for call in reply.tool_uses:
+            limit = getattr(self.config, "max_tool_calls", None)
+            if limit is not None and self._tool_calls >= limit:
+                for pending in reply.tool_uses[len(results) :]:
+                    result = ToolResultBlock(tool_use_id=pending.id, content="Skipped because the tool call limit was reached.", is_error=True)
+                    results.append(result)
+                    self.bus.emit(ToolFinished(call=pending, result=result))
+                self._commit(Message(role="user", content=results))
+                raise RuntimeError(f"Tool call limit reached ({limit}).")
+            self._tool_calls += 1
             self.bus.emit(ToolStarted(call=call))
 
             tool = self.tools.get(call.name)
@@ -119,15 +128,33 @@ class Agent:
     async def run(self, user_query: str, *, original_prompt: str | None = None):
         self._commit(Message.user(user_query), original_prompt)
         self.state.status = "running"
+        self.state.step = 0
+        self.state.reset_error()
+        self._tool_calls = 0
+        self._is_step_tool_failed = False
+        if getattr(self.config, "max_cost", None) is not None:
+            self.provider.reset_budget(self.config.max_cost)
+        timeout = getattr(self.config, "timeout", None)
+        try:
+            async with asyncio.timeout(timeout):
+                return await self._run_steps()
+        except TimeoutError:
+            self._stop(f"Run timed out after {timeout:g}s.")
+        except asyncio.CancelledError:
+            self.state.status = "cancelled"
+            self.bus.emit(RunFinished(status="cancelled"))
+            raise
+
+    def _stop(self, message: str):
+        self.state.status = "error"
+        self.bus.emit(ErrorOccurred(error=message))
+        self.bus.emit(RunFinished(status="error"))
+
+    async def _run_steps(self):
         retry_delay = 0
-        while True:
+        while self.state.step < self.config.max_steps:
             self.state.step += 1
             self.bus.emit(StepStarted(step=self.state.step))
-            if self.state.step > self.config.max_steps:
-                self.state.status = "error"
-
-                self.bus.emit(RunFinished(status="error"))
-                return None
             try:
                 if retry_delay:
                     await asyncio.sleep(retry_delay)
@@ -135,11 +162,6 @@ class Agent:
                 done = await self._step()
                 failed = self._is_step_tool_failed
                 self._is_step_tool_failed = False
-            except asyncio.CancelledError:
-                self._is_step_tool_failed = False
-                self.state.status = "cancelled"
-                self.bus.emit(RunFinished(status="cancelled"))
-                raise
             except Exception as exc:
                 self.state.record_error()
                 message, temporary = provider_failure(exc)
@@ -147,9 +169,7 @@ class Agent:
                     retry_delay = min(2 ** (self.state.consecutive_errors - 1), 8)
                     self.bus.emit(ErrorOccurred(error=f"{message} Retrying in {retry_delay}s."))
                     continue
-                self.bus.emit(ErrorOccurred(error=message))
-                self.state.status = "error"
-                self.bus.emit(RunFinished(status="error"))
+                self._stop(message)
                 return None
             if failed:
                 self.state.record_error()
@@ -165,3 +185,4 @@ class Agent:
                 final = self.state.last_assistant
                 self.bus.emit(RunFinished(status="done", message=final))
                 return final
+        self._stop(f"Step limit reached ({self.config.max_steps}).")

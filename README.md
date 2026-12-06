@@ -24,6 +24,23 @@ sadhan
 
 To work on another repository, run `sadhan --cwd /path/to/project`. To make the command available outside the activated environment, run `uv tool install --editable .` from the Sadhan checkout.
 
+### Limit a run
+
+```bash
+sadhan --max-steps 50 --max-tool-calls 80 --timeout 900 --max-cost 0.05 "Fix the failing test"
+```
+
+Limits reset for each prompt, including in interactive sessions. One step is one agent iteration, including a retry. A step can request several tools. The default is 100 steps. The other limits are optional.
+
+| Flag | Limit per prompt |
+|---|---|
+| `--max-steps` or `--max-iterations` | Agent iterations, separate from any summarization requests |
+| `--max-tool-calls` | Individual tool attempts, including blocked calls |
+| `--timeout` | Elapsed seconds during the agent run, including tools, approvals and retry delays |
+| `--max-cost` | USD threshold for starting another model request, including summarization |
+
+The cost check uses reported response costs or a LiteLLM estimate. If neither is available, the run stops. A request can exceed the threshold before its cost is known. Failed or interrupted requests can also incur charges without reporting usage. Set a separate spending limit on your provider key for billing protection.
+
 ### Use a local model with Ollama
 
 With an Ollama server running, pull a tool-capable model and select its local route explicitly. For example:

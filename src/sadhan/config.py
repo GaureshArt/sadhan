@@ -19,6 +19,9 @@ class Config(BaseModel):
     model: str | None = None
     api_base: str | None = None
     max_steps: int = Field(100, gt=0)
+    max_tool_calls: int | None = Field(None, gt=0)
+    timeout: float | None = Field(None, gt=0, allow_inf_nan=False)
+    max_cost: float | None = Field(None, gt=0, allow_inf_nan=False)
     max_consecutive_errors: int = Field(5, gt=0)
     working_dir: Path = Field(default_factory=Path.cwd)
     command_timeout: float = Field(120, gt=0)
