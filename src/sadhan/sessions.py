@@ -1,82 +1,201 @@
+import asyncio
 import json
+import logging
+import os
 import re
-import time
-from datetime import datetime
+import secrets
+import stat
+from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 
-from . import config
+from pydantic import ValidationError
 
-SESSIONS_ROOT = Path.home() / ".sadhan" / "sessions"
+from .event import Event, EventBus, MessageCommitted, SessionOpened, SessionRenamed, SessionSaveFailed, SessionsListed
+from .messages import Message
+from .state import State
 
-
-def dir_slug():
-    return re.sub(r"[^A-Za-z0-9]+", "_", str(Path(config.cwd).resolve())).strip("_")
-
-
-def session_dir():
-    d = SESSIONS_ROOT / dir_slug()
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+logger = logging.getLogger(__name__)
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
-def new_session_path():
-    return session_dir() / f"{time.strftime('%Y%m%d_%H%M%S')}.jsonl"
+def new_session_name() -> str:
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    return f"{stamp}-{secrets.token_hex(3)}"
 
 
-def list_sessions():
-    return sorted(session_dir().glob("*.jsonl"), reverse=True)
+def validate_id(name):
+    if not SESSION_ID.fullmatch(name):
+        raise ValueError("Invalid session ID. Use /sessions to see the list.")
+    return name
 
 
-def flush_session(state):
-    path = state["session_path"]
-    if path is None:
-        return
-    new_messages = state["messages"][state["n_saved"]:]
-    if not new_messages:
-        return
-    with open(path, "a", encoding="utf-8") as f:
-        for m in new_messages:
-            f.write(json.dumps(m) + "\n")
-    state["n_saved"] = len(state["messages"])
+@contextmanager
+def directory(path):
+    parent = os.open(path.parent, DIR_FLAGS)
+    try:
+        fd = os.open(path.name, DIR_FLAGS, dir_fd=parent)
+        try:
+            yield fd
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent)
 
 
-def load_session(path):
+def session_file(fd, name, mode):
+    flags = os.O_RDONLY if mode == "r" else os.O_WRONLY | os.O_APPEND | os.O_CREAT
+    handle = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=fd)
+    info = os.fstat(handle)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        os.close(handle)
+        raise OSError("Expected a regular session file with a single link.")
+    return os.fdopen(handle, mode, encoding="utf-8")
+
+
+def load_messages(path: Path) -> list[Message]:
+    validate_id(path.stem)
     messages = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                messages.append(json.loads(line))
+    with directory(path.parent) as fd, session_file(fd, path.name, "r") as stream:
+        for i, line in enumerate(stream, 1):
+            if line.strip():
+                try:
+                    messages.append(Message.model_validate(json.loads(line)["message"]))
+                except (ValueError, ValidationError, KeyError, TypeError):
+                    logger.warning("%s line %d unreadable, skipping", path.name, i)
     return messages
 
 
-def meta_path(session_path):
-    return session_path.with_suffix(".meta.json")
+def session_activity(fd):
+    for filename in os.listdir(fd):
+        name, suffix = os.path.splitext(filename)
+        if suffix == ".jsonl" and SESSION_ID.fullmatch(name):
+            try:
+                info = os.stat(filename, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                yield info.st_mtime_ns, name
 
 
-def read_meta(session_path):
-    p = meta_path(session_path)
-    if p.exists():
-        return json.loads(p.read_text())
-    return {"name": None}
+def latest_session_name(session_dir: Path) -> str:
+    with directory(session_dir) as fd:
+        latest = max(session_activity(fd), default=None)
+    if latest is None:
+        raise FileNotFoundError(f"No sessions found in {session_dir}")
+    return latest[1]
 
 
-def write_meta(session_path, name):
-    meta_path(session_path).write_text(json.dumps({"name": name}))
+def prompt_title(prompt: str) -> str:
+    text = " ".join("".join(char if char.isprintable() else " " for char in prompt).split())
+    return text if len(text) <= 80 else text[:79].rstrip() + "…"
 
 
-def parse_timestamp(session_path):
-    return datetime.strptime(session_path.stem, "%Y%m%d_%H%M%S")
+def first_prompt_title(fd, name):
+    with session_file(fd, name + ".jsonl", "r") as stream:
+        for line in stream:
+            try:
+                record = json.loads(line)
+                message = Message.model_validate(record["message"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if message.role == "user" and message.text:
+                title = record.get("prompt_title")
+                return prompt_title(title if isinstance(title, str) else message.text)
+    return ""
 
 
-def human_timestamp(session_path):
-    dt = parse_timestamp(session_path)
-    return dt.strftime("%b %d, %Y · %I:%M %p")
+class SessionRecorder:
+    def __init__(self, sessions_dir: Path, name: str | None = None, *, bus: EventBus | None = None) -> None:
+        self.sessions_dir = Path(sessions_dir)
+        self.sessions_dir.parent.mkdir(parents=True, exist_ok=True)
+        parent = os.open(self.sessions_dir.parent, DIR_FLAGS)
+        try:
+            with suppress(FileExistsError):
+                os.mkdir(self.sessions_dir.name, 0o700, dir_fd=parent)
+        finally:
+            os.close(parent)
+        self.name = validate_id(name or new_session_name())
+        self.bus = bus
+        self.saving_failed = False
+
+    def titles(self, *, include_unsaved=True):
+        with directory(self.sessions_dir) as fd:
+            names = sorted((name for _, name in session_activity(fd)), reverse=True)
+            if include_unsaved and self.name not in names:
+                names.insert(0, self.name)
+            titles = dict.fromkeys(names, "")
+            for name in names:
+                try:
+                    with session_file(fd, name + ".title", "r") as stream:
+                        title = stream.read(81)
+                    if title.isprintable() and len(title) <= 80:
+                        titles[name] = title
+                except FileNotFoundError:
+                    with suppress(OSError, UnicodeError):
+                        titles[name] = first_prompt_title(fd, name)
+                except (OSError, UnicodeError):
+                    continue
+            return titles
+
+    def rename(self, name, title):
+        validate_id(name)
+        if not title.strip() or not title.isprintable() or len(title) > 80:
+            raise ValueError("Use a title of 1 to 80 printable characters.")
+        with directory(self.sessions_dir) as fd:
+            with session_file(fd, name + ".jsonl", "a" if name == self.name else "r"):
+                pass
+            temp = ".title-" + secrets.token_hex(12)
+            handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                    stream.write(title)
+                os.replace(temp, name + ".title", src_dir_fd=fd, dst_dir_fd=fd)
+            finally:
+                with suppress(FileNotFoundError):
+                    os.unlink(temp, dir_fd=fd)
+
+    def handle(self, event: Event) -> None:
+        if not isinstance(event, MessageCommitted) or self.saving_failed:
+            return
+        record = {"v": 1, "ts": datetime.now(UTC).isoformat(), "message": event.message.model_dump(mode="json")}
+        try:
+            with directory(self.sessions_dir) as fd, session_file(fd, self.name + ".jsonl", "a") as stream:
+                if event.original_prompt is not None and stream.tell() == 0:
+                    record["prompt_title"] = prompt_title(event.original_prompt)
+                stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except OSError as exc:
+            self.saving_failed = True
+            if self.bus is not None:
+                self.bus.emit(SessionSaveFailed(name=self.name, reason=exc.strerror or "transcript write failed"))
+            logger.exception("Session write failed; recording disabled: %s", self.name)
 
 
-def session_label(session_path):
-    meta = read_meta(session_path)
-    when = human_timestamp(session_path)
-    if meta.get("name"):
-        return f"{meta['name']}  —  {when}"
-    return when
+async def sessions_command(agent, request, *, resume=False):
+    recorder = agent.recorder
+    parts = request.split(maxsplit=2)
+    if resume and parts:
+        raise ValueError("Use /resume to choose a saved session.")
+    if not parts:
+        titles = await asyncio.to_thread(recorder.titles, include_unsaved=not resume)
+        agent.bus.emit(SessionsListed(titles=titles, active=recorder.name, resume=resume))
+    elif parts[0] == "open" and len(parts) == 2:
+        name = validate_id(parts[1])
+        if name != recorder.name:
+            path = recorder.sessions_dir / (name + ".jsonl")
+            history = await asyncio.to_thread(load_messages, path)
+            bash = getattr(agent, "tools", {}).get("bash")
+            if bash is not None:
+                await bash.close()
+            agent.state = State(messages=history)
+            recorder.name = name
+            recorder.saving_failed = False
+            if agent.compactor:
+                agent.compactor = await asyncio.to_thread(type(agent.compactor), agent.provider, agent.config, agent.bus)
+        agent.bus.emit(SessionOpened(name=name, messages=agent.state.messages))
+    elif parts[0] == "rename" and len(parts) == 3:
+        await asyncio.to_thread(recorder.rename, parts[1], parts[2])
+        agent.bus.emit(SessionRenamed(name=parts[1], title=parts[2]))
+    else:
+        raise ValueError("Use /sessions, /sessions open ID, or /sessions rename ID NEW TITLE.")

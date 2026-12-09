@@ -1,0 +1,251 @@
+import argparse
+import asyncio
+import math
+import os
+import sys
+from pathlib import Path
+
+from .agent import Agent
+from .cli import CliRenderer, choose_model_key
+from .compaction import Compactor
+from .config import Config
+from .event import ErrorOccurred, EventBus, ProjectPluginsSkipped, ReasoningDelta, SkillInvoked, SkillsListed
+from .hooks.bash_approval import register as register_bash_approval
+from .mentions import file_context
+from .messages import Message
+from .models import models_command
+from .plugins import PluginHost, load_plugins
+from .provider import LiteLLMProvider
+from .sessions import SessionRecorder, latest_session_name, load_messages, sessions_command, validate_id
+from .skills import list_skills, load_skill
+from .tools.bash import BashTool
+from .tools.files import register as register_files
+from .tools.skills import register as register_skills
+from .tools.web import register as register_web
+
+MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"
+PROMPT = "sadhan> "
+
+
+async def run_prompt(agent: Agent, query: str) -> int:
+    user_query = query
+    if query.startswith("/"):
+        parts = query.split(maxsplit=1)
+        name = parts[0][1:]
+        request = parts[1] if len(parts) == 2 else ""
+        root = agent.config.working_dir
+        try:
+            if name == "exit":
+                if request:
+                    raise ValueError("The /exit command takes no arguments.")
+                return 0
+            if name == "continue":
+                if request:
+                    raise ValueError("The /continue command takes no arguments.")
+                try:
+                    latest = await asyncio.to_thread(latest_session_name, agent.recorder.sessions_dir)
+                except FileNotFoundError:
+                    raise ValueError("No saved sessions in this project.") from None
+                await sessions_command(agent, f"open {latest}")
+                return 0
+            if name in {"sessions", "resume"}:
+                await sessions_command(agent, request, resume=name == "resume")
+                return 0
+            if name == "models":
+                await models_command(agent, request)
+                return 0
+            if name == "skills":
+                if request:
+                    raise ValueError("The /skills command takes no arguments.")
+                names = await asyncio.to_thread(list_skills, root)
+                agent.bus.emit(SkillsListed(names=tuple(names)))
+                return 0
+            instructions = await asyncio.to_thread(load_skill, root, name)
+        except (OSError, ValueError) as exc:
+            agent.bus.emit(ErrorOccurred(error=str(exc) if name in {"models", "sessions", "resume", "continue", "exit"} else f"Skill error: {exc}"))
+            return 1
+
+        agent.bus.emit(SkillInvoked(name=name))
+        query = f"Invoked project skill: /{name}\n\nSkill instructions:\n{instructions}"
+        if request:
+            query += f"\n\nUser request:\n{request}"
+
+    try:
+        query += await file_context(agent, user_query)
+    except Exception as exc:
+        agent.bus.emit(ErrorOccurred(error=f"File mention: {exc}"))
+        return 1
+
+    if query == user_query:
+        reply = await agent.run(query)
+    else:
+        reply = await agent.run(query, original_prompt=user_query)
+    return 0 if reply is not None else 1
+
+
+async def repl(agent) -> None:
+    while True:
+        try:
+            recorder = getattr(agent, "recorder", None)
+            prompt = "[session isn’t saving] " + PROMPT if recorder and recorder.saving_failed else PROMPT
+            query = await asyncio.to_thread(input, prompt)
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+
+        query = query.strip()
+        if query == "/exit":
+            return
+        if query:
+            await run_prompt(agent, query)
+
+
+async def amain(
+    model: str,
+    api_base: str | None,
+    workdir: Path,
+    resume,
+    cont: bool = False,
+    context_window: int | None = None,
+    web: bool = True,
+    files: bool = True,
+    allow_project_plugins: bool = False,
+    prompt: str | None = None,
+    plain: bool = False,
+    max_steps: int = 100,
+    max_tool_calls: int | None = None,
+    timeout: float | None = None,
+    max_cost: float | None = None,
+) -> int:
+    config = Config(
+        model=model, api_base=api_base, working_dir=workdir, context_window=context_window,
+        max_steps=max_steps, max_tool_calls=max_tool_calls, timeout=timeout, max_cost=max_cost,
+    )
+    session_dir = workdir / ".sadhan" / "sessions"
+
+    bus = EventBus()
+    tui = None
+    if prompt is None and not plain and sys.stdin.isatty() and sys.stdout.isatty() and os.environ.get("TERM") != "dumb":
+        from .tui import TerminalUI
+
+        tui = TerminalUI(workdir, model)
+    bus.subscribe((tui or CliRenderer()).handle)
+    host = PluginHost(config=config, bus=bus)
+    BashTool.register(host)
+    register_bash_approval(host, interactive=prompt is None, confirm=tui.approve if tui else None)
+    register_skills(host)
+    if files:
+        register_files(host)
+    if web:
+        register_web(host)
+    personal_plugins = Path.home() / ".sadhan" / "plugins"
+    project_plugins = workdir / ".sadhan" / "plugins"
+    load_plugins(personal_plugins, host)
+    if project_plugins != personal_plugins:
+        if allow_project_plugins:
+            load_plugins(project_plugins, host)
+        elif any(path.is_file() for path in project_plugins.glob("*.py")):
+            bus.emit(ProjectPluginsSkipped())
+    history: list[Message] = []
+    name: str | None = None
+    if resume:
+        try:
+            name = validate_id(resume.removesuffix(".jsonl"))
+        except ValueError as exc:
+            raise SystemExit(f"Sadhan: {exc}") from None
+        session_path = session_dir / f"{name}.jsonl"
+        if not session_path.exists():
+            raise SystemExit(f"Sadhan: No such session: {session_path}")
+        history = load_messages(session_path)
+    elif cont:
+        try:
+            name = latest_session_name(session_dir)
+        except FileNotFoundError:
+            raise SystemExit(f"Sadhan: No sessions in {session_dir} yet") from None
+        history = load_messages(session_dir / f"{name}.jsonl")
+    if name:
+        notify = tui.notice if tui else print
+        notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages)")
+    provider = LiteLLMProvider(config.model, config.api_base)
+    if tui:
+        provider.on_reasoning = lambda delta: bus.emit(ReasoningDelta(delta=delta))
+    elif prompt is None and sys.stdin.isatty() and sys.stdout.isatty():
+        session_keys = {}
+
+        async def choose_key(model, route, base):
+            return await asyncio.to_thread(choose_model_key, model, route, base, session_keys)
+
+        provider.choose_key = choose_key
+    compactor = await asyncio.to_thread(Compactor, provider, config, bus)
+    recorder = SessionRecorder(session_dir, name=name, bus=bus)
+    bus.subscribe(recorder.handle)
+    agent = Agent(provider=provider, config=config, tools=host.tools, bus=bus, hooks=host.before_tool_hooks, history=history, compactor=compactor)
+    agent.recorder = recorder
+    try:
+        if prompt is not None:
+            return await run_prompt(agent, prompt)
+        if tui:
+            await tui.interact(agent, run_prompt)
+        else:
+            await repl(agent)
+        return 0
+    finally:
+        await host.tools.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="sadhan")
+    parser.add_argument("prompt", nargs="?", help="run a single quoted prompt and exit")
+    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--api-base")
+    parser.add_argument("--cwd", type=Path, default=Path.cwd())
+    parser.add_argument("--plain", action="store_true", help="use the plain interactive prompt")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--resume")
+    group.add_argument("--continue", action="store_true", dest="cont")
+    parser.add_argument("--context-window", type=int)
+    parser.add_argument("--max-steps", "--max-iterations", type=int, default=100, help="iterations per prompt including retries (default: 100)")
+    parser.add_argument("--max-tool-calls", type=int, help="maximum tool calls per prompt")
+    parser.add_argument("--timeout", type=float, help="wall-clock seconds per agent run")
+    parser.add_argument("--max-cost", type=float, help="stop further model requests at this USD cost per prompt")
+    parser.add_argument("--no-web", action="store_true", help="disable web_search and web_fetch")
+    parser.add_argument("--no-files", action="store_true", help="disable read_file, edit_file and write_file")
+    parser.add_argument("--allow-project-plugins", action="store_true", help="load trusted Python plugins from this project's .sadhan/plugins/")
+
+    args = parser.parse_args()
+
+    for name in ("max_steps", "max_tool_calls", "timeout", "max_cost"):
+        value = getattr(args, name)
+        if value is not None and (value <= 0 or (isinstance(value, float) and not math.isfinite(value))):
+            parser.error(f"--{name.replace('_', '-')} must be a positive finite number")
+    if not args.cwd.is_dir():
+        parser.error(f"--cwd: {args.cwd} is not a directory")
+    prompt = args.prompt.strip() if args.prompt is not None else None
+    if prompt == "":
+        parser.error("the prompt must contain text")
+    try:
+        return asyncio.run(
+            amain(
+                args.model,
+                args.api_base,
+                args.cwd.resolve(),
+                resume=args.resume,
+                cont=args.cont,
+                context_window=args.context_window,
+                web=not args.no_web,
+                files=not args.no_files,
+                allow_project_plugins=args.allow_project_plugins,
+                prompt=prompt,
+                plain=args.plain,
+                max_steps=args.max_steps,
+                max_tool_calls=args.max_tool_calls,
+                timeout=args.timeout,
+                max_cost=args.max_cost,
+            )
+        )
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
