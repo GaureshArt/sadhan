@@ -1,6 +1,6 @@
 [project]
 name = "sadhan"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "A self-contained AI agent harness: any LiteLLM model drives real bash tool calls in a persistent shell, with a terminal UI"
 readme = "README.md"
 license = "MIT"
