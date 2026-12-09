@@ -31,7 +31,11 @@ def test_welcome_picker_and_tool_transcript(tmp_path):
         async with app.run_test(size=(80, 24)) as pilot:
             assert app.screen.has_class("welcome")
             assert not app.footer_info.display
-            await pilot.press("/", "enter")
+            await pilot.press("/")
+            await pilot.pause()
+            assert app.command_list.display
+            assert app.command_matches == ["models", "sessions", "resume", "continue", "skills", "exit", "review"]
+            await pilot.press("s", "k", "i", "l", "l", "s", "enter")
             await pilot.pause()
             assert isinstance(app.screen, SkillPicker)
             assert app.screen.query_one(OptionList).option_count == 1
