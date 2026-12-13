@@ -12,7 +12,7 @@ class BashParams(BaseModel):
 class BashTool(Tool):
     name = "bash"
     description = (
-        "Run a shell command in the project directory and return its output. "
+        "Run Bash with pipefail in the project directory. Nonzero exit codes are reported. "
         "cd and exported variables persist between calls. A timeout or interruption restarts Bash and clears that state."
     )
     params = BashParams
@@ -23,9 +23,12 @@ class BashTool(Tool):
 
     async def run(self, args: BashParams) -> str:
         output, code = await self.shell.run(args.command, self.timeout)
-        if code != 0:
-            output += f"\n[exit code: {code}]"
-        return output
+        if code == 0:
+            return output if output.strip() else "[exit code: 0, no output]"
+        status = f"[exit code: {code}]"
+        if code == 141:
+            status += " Possible SIGPIPE. A reader such as head may have closed the pipe early."
+        return f"{status}\n{output}"
 
     async def close(self) -> None:
         await self.shell.close()

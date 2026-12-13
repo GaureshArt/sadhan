@@ -30,7 +30,7 @@ class PersistentShell:
             marker = uuid4().hex
             proc = await self._start()
             done = re.compile(rf"\n{marker}:(\d+)\n".encode())
-            script = f"eval {shlex.quote(command)} </dev/null\nprintf '\\n{marker}:%s\\n' \"$?\"\n"
+            script = f"set -o pipefail\neval {shlex.quote(command)} </dev/null\nprintf '\\n{marker}:%s\\n' \"$?\"\n"
             try:
                 async with asyncio.timeout(timeout):
                     proc.stdin.write(script.encode())
