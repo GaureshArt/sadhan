@@ -1,5 +1,6 @@
 import json
 import math
+import re
 from collections.abc import Callable
 from contextlib import aclosing, contextmanager
 from logging import getLogger
@@ -102,29 +103,45 @@ class LiteLLMProvider(Provider):
         return wire
 
     def _from_response(self, response: Any) -> Message:
-        msg = response.choices[0].message
+        choice = response.choices[0]
+        msg = choice.message
+        reason = getattr(choice, "finish_reason", None)
+        error = None
+        if reason == "length":
+            error = "The previous response was truncated."
+        elif not msg.tool_calls:
+            text = (msg.content or "").strip()
+            if reason == "tool_calls" or re.match(r"<(?:[｜|]DSML[｜|]\s*(?:calls|invoke)|tool_call)\b", text):
+                error = "The previous tool invocation was not a structured call."
+            elif not text:
+                error = "The previous response was empty."
         blocks: list[Block] = []
         if msg.content:
             blocks.append(TextBlock(text=msg.content))
         for call in msg.tool_calls or []:
+            function = getattr(call, "function", None)
+            name = getattr(function, "name", None)
+            arguments = self._parse_arguments(getattr(function, "arguments", None))
+            if arguments is None or not name:
+                error = "A tool call lacked a name or a valid JSON argument object."
             blocks.append(
                 ToolUseBlock(
                     id=call.id or uuid4().hex,
-                    name=call.function.name,
-                    input=self._parse_arguments(call.function.arguments),
+                    name=name or "",
+                    input=arguments or {},
                 )
             )
-        return Message(role="assistant", content=blocks)
+        return Message(role="assistant", content=blocks, response_error=error)
 
-    def _parse_arguments(self, raw: str | None) -> dict[str, Any]:
-        if not raw:
-            return {}
+    def _parse_arguments(self, raw: str | None) -> dict[str, Any] | None:
+        if not isinstance(raw, str) or not raw:
+            return None
         try:
             parsed = json.loads(raw)
         except json.JSONDecodeError as exc:
             logger.warning("Invalid tool arguments from model at character %d (length %d)", exc.pos, len(raw))
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
+            return None
+        return parsed if isinstance(parsed, dict) else None
 
     def reset_budget(self, max_cost: float) -> None:
         self.max_cost = max_cost

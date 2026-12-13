@@ -50,7 +50,7 @@ class Agent:
             if fresh is not None:
                 self.state.messages = fresh
         messages = self.state.messages
-        if reminder := self._progress.reminder():
+        if reminder := self._correction or self._progress.reminder():
             messages = [*messages, Message.user(reminder)]
         partial_text = []
 
@@ -80,6 +80,17 @@ class Agent:
                 )
             )
         reply = chat_result.message
+        if reply.response_error:
+            if self._corrected or self.state.step >= self.config.max_steps:
+                raise RuntimeError(reply.response_error)
+            self._corrected = True
+            self._correction = (
+                f"{reply.response_error} No tools ran from that response. "
+                "Retry using structured tool calls with JSON objects, or give a concise final answer if finished."
+            )
+            self.bus.emit(ErrorOccurred(error=f"{reply.response_error} Requesting a correction."))
+            return False
+        self._correction = None
         self._commit(reply)
 
         if not reply.tool_uses:
@@ -136,6 +147,8 @@ class Agent:
         self.state.step = 0
         self.state.reset_error()
         self._progress = RunProgress()
+        self._corrected = False
+        self._correction = None
         self._tool_calls = 0
         self._is_step_tool_failed = False
         if getattr(self.config, "max_cost", None) is not None:

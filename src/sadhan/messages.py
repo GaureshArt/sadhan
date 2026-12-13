@@ -28,6 +28,8 @@ Block = Annotated[TextBlock | ToolResultBlock | ToolUseBlock, Field(discriminato
 class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: list[Block]
+    # Invalid provider replies are discarded before entering session history.
+    response_error: str | None = Field(default=None, exclude=True)
 
     @classmethod
     def user(cls, text: str) -> "Message":

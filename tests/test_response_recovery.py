@@ -1,0 +1,61 @@
+import asyncio
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock
+
+import pytest
+
+from sadhan.agent import Agent
+from sadhan.config import Config
+from sadhan.provider import ChatResult, LiteLLMProvider, Usage
+from sadhan.tools.files import WriteFile
+from sadhan.tools.registry import ToolRegistry
+
+
+def reply(text=None, calls=None, reason="stop"):
+    message = NS(content=text, tool_calls=calls)
+    response = NS(choices=[NS(message=message, finish_reason=reason)])
+    return ChatResult(message=LiteLLMProvider("test")._from_response(response), usage=Usage(prompt_tokens=10))
+
+
+def make_agent(tmp_path, responses, steps=5):
+    tools = ToolRegistry()
+    tools.add(WriteFile(tmp_path))
+    provider = NS(chat=AsyncMock(side_effect=responses))
+    return Agent(provider=provider, config=Config(max_steps=steps), tools=tools, hooks=[])
+
+
+def write(arguments):
+    return NS(id="1", function=NS(name="write_file", arguments=arguments))
+
+
+markup = '\n<｜DSML｜ calls>\n<｜DSML｜ invoke name="write_file">'
+
+
+@pytest.mark.parametrize("invalid", [reply(markup), reply(" "), reply("cut", reason="length"), reply("text", reason="tool_calls")])
+def test_correct_once_then_resume_normal_tools(tmp_path, invalid):
+    valid = reply(calls=[write('{"path":"a","content":"ok"}')])
+    agent = make_agent(tmp_path, [invalid, valid, reply("done")])
+    assert asyncio.run(agent.run("create a")).text == "done"
+    assert (tmp_path / "a").read_text() == "ok"
+    assert agent.state.total_prompt_tokens == 30
+    assert "structured" in agent.provider.chat.await_args_list[1].kwargs["messages"][-1].text
+    assert not any(m.response_error or "structured" in m.text for m in agent.state.messages)
+
+
+@pytest.mark.parametrize("steps", [1, 5])
+def test_invalid_batch_never_executes_and_retries_are_bounded(tmp_path, steps):
+    bad = reply(calls=[write('{"path":"a","content":"ok"}'), write('{"path":')])
+    agent = make_agent(tmp_path, [bad, bad, reply("done")], steps)
+    assert asyncio.run(agent.run("create a")) is None
+    assert agent.state.status == "error"
+    assert agent.state.step == min(steps, 2)
+    assert not (tmp_path / "a").exists()
+
+
+def test_quoted_markup_is_a_normal_answer():
+    assert reply("Example markup: " + markup).message.response_error is None
+
+
+@pytest.mark.parametrize("call", [NS(id="1", function=None), write(None), write("[]")])
+def test_incomplete_calls_need_correction(call):
+    assert reply(calls=[call]).message.response_error
