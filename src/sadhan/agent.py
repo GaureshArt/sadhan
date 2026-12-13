@@ -4,6 +4,7 @@ from litellm.exceptions import APIConnectionError, AuthenticationError, ContextW
 
 from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
 from .messages import Message, TextBlock, ToolResultBlock
+from .progress import RunProgress
 from .state import State
 
 
@@ -48,6 +49,9 @@ class Agent:
             fresh = await self.compactor.maybe_compact(self.state.messages, self.tools.schemas())
             if fresh is not None:
                 self.state.messages = fresh
+        messages = self.state.messages
+        if reminder := self._progress.reminder():
+            messages = [*messages, Message.user(reminder)]
         partial_text = []
 
         def on_delta(delta):
@@ -56,7 +60,7 @@ class Agent:
 
         try:
             chat_result = await self.provider.chat(
-                messages=self.state.messages,
+                messages=messages,
                 tools=self.tools.schemas(),
                 system_prompt=self.config.system_prompt,
                 on_text_delta=on_delta,
@@ -122,6 +126,7 @@ class Agent:
             self.bus.emit(ToolFinished(call=call, result=tool_result))
             results.append(tool_result)
 
+        self._progress.record(reply.tool_uses, results)
         self._commit(Message(role="user", content=results))
         return False
 
@@ -130,6 +135,7 @@ class Agent:
         self.state.status = "running"
         self.state.step = 0
         self.state.reset_error()
+        self._progress = RunProgress()
         self._tool_calls = 0
         self._is_step_tool_failed = False
         if getattr(self.config, "max_cost", None) is not None:
