@@ -18,7 +18,8 @@ from .plugins import PluginHost, load_plugins
 from .provider import LiteLLMProvider
 from .sessions import SessionRecorder, latest_session_name, load_messages, sessions_command, validate_id
 from .skills import list_skills, load_skill
-from .tools.bash import BashTool
+from .terminal import plain
+from .tools.bash import BashTool, local_bash
 from .tools.files import register as register_files
 from .tools.skills import register as register_skills
 from .tools.web import register as register_web
@@ -28,6 +29,9 @@ PROMPT = "sadhan> "
 
 
 async def run_prompt(agent: Agent, query: str) -> int:
+    if query.startswith("!"):
+        agent.bus.emit(ErrorOccurred(error="Use ! commands in an interactive terminal."))
+        return 1
     user_query = query
     if query.startswith("/"):
         parts = query.split(maxsplit=1)
@@ -96,7 +100,15 @@ async def repl(agent) -> None:
         query = query.strip()
         if query == "/exit":
             return
-        if query:
+        if query.startswith("!") and sys.stdin.isatty():
+            try:
+                output, code = await local_bash(agent, query[1:])
+                if output:
+                    print(plain(output))
+                print(f"[exit code: {code}]")
+            except Exception as exc:
+                print(plain(f"Error: {exc}"), file=sys.stderr)
+        elif query:
             await run_prompt(agent, query)
 
 

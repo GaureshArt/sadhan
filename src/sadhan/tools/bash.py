@@ -1,5 +1,8 @@
+from uuid import uuid4
+
 from pydantic import BaseModel, Field
 
+from ..messages import ToolUseBlock
 from ..plugins import PluginHost
 from .base import Tool
 from .shell import PersistentShell
@@ -7,6 +10,29 @@ from .shell import PersistentShell
 
 class BashParams(BaseModel):
     command: str = Field(description="The shell command to run")
+
+
+async def local_bash(agent, command: str) -> tuple[str, int]:
+    """Run a user command outside the agent's shell, history and tool events."""
+    command = command.strip()
+    if not command:
+        raise ValueError("Enter a Bash command after !")
+    call = ToolUseBlock(id=uuid4().hex, name="bash", input={"command": command})
+    for hook in agent.hooks:
+        reason = await hook(call)
+        if reason is not None:
+            raise PermissionError(f"[BLOCKED] {reason}")
+
+    shell = PersistentShell(agent.config.working_dir)
+    try:
+        output, code = await shell.run(command, agent.config.command_timeout)
+    finally:
+        await shell.close()
+    limit = agent.config.max_output_chars
+    if len(output) > limit:
+        half = limit // 2
+        output = output[:half] + "\n… output shortened …\n" + output[-half:]
+    return output.rstrip("\n"), code
 
 
 class BashTool(Tool):

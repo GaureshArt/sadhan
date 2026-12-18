@@ -76,6 +76,12 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 | `/review Focus on error handling` | Invoke a project skill named `review` with an optional request. |
 | `/exit` | Quit Sadhan. Ctrl+D also exits the terminal UI. |
 
+### Run a local Bash command
+
+At an idle interactive prompt, type `!git status --short` or `! pwd` and press Enter. Sadhan displays the combined output and exit code when the command finishes. The command and output stay out of the model conversation and saved session. This works in the terminal UI and interactive `--plain` mode. One-shot and piped prompts reject `!` commands.
+
+Each command runs in a fresh Bash shell starting in the project directory. Use `!cd src && ls` to change directory and list files in one command. File changes persist and can be seen by the agent. Normal Bash approval hooks and timeouts apply. In the terminal UI, Esc cancels the command.
+
 ### Other ways to run
 
 ```bash

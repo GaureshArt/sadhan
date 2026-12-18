@@ -42,6 +42,7 @@ from .model_picker import ModelPicker
 from .session_picker import SessionPicker
 from .skills import list_skills, read_skill
 from .terminal import plain
+from .tools.bash import local_bash
 
 WORDMARK = """                  █  █
 ▄▀▀▀▀   ▀▀▀▄  ▄▀▀▀█  █▀▀▀▄   ▀▀▀▄  █▀▀▀▄
@@ -197,6 +198,7 @@ class TerminalUI(App):
         self.model = model
         self.file_mentions_enabled = True
         self.active_task = None
+        self.running_bash = False
         self.steer = None
         self.pending: list[str] = []
         self.busy = False
@@ -217,6 +219,7 @@ class TerminalUI(App):
         agent.provider.choose_key = self.choose_key
         self.session_keys = {}
         self.submit_prompt = partial(run_prompt, agent)
+        self.run_bash = partial(local_bash, agent)
         self.steer = agent.steer
         self.file_mentions_enabled = agent.tools.get("read_file") is not None
         self.history = list(agent.state.messages)
@@ -518,6 +521,9 @@ class TerminalUI(App):
         if not query:
             return
         if self.busy:
+            if self.running_bash or query.startswith("!"):
+                self.notice("Wait for the current task to finish or press Esc to cancel it.")
+                return
             if self.screen is not self.home_screen or not self.active_task or self.active_task.cancelling() or not self.steer:
                 return
             try:
@@ -538,7 +544,10 @@ class TerminalUI(App):
                     return
         self.close_commands()
         self.input_box.value = ""
-        if query != "/" and query not in {f"/{name}" for name in BUILTIN_COMMANDS}:
+        self.running_bash = query.startswith("!")
+        if self.running_bash:
+            self.line("$  " + query[1:].strip(), "request")
+        elif query != "/" and query not in {f"/{name}" for name in BUILTIN_COMMANDS}:
             self.line(f"›  {query}", "request")
         self.busy = True
         self.activity = "Working"
@@ -557,7 +566,15 @@ class TerminalUI(App):
             self.active_task = asyncio.current_task()
             self.input_box.placeholder = "Add instructions while Sadhan works"
         try:
-            await self.submit_prompt(query)
+            if self.running_bash:
+                self.activity = "Running local Bash"
+                self.input_box.placeholder = "Local command · Esc to cancel"
+                output, code = await self.run_bash(query[1:])
+                if output:
+                    self.line(output, "answer")
+                self.line(f"[exit code: {code}]", "failed" if code else "note")
+            else:
+                await self.submit_prompt(query)
         except asyncio.CancelledError:
             self.notice("Cancelled")
             self.input_box.focus()
@@ -566,6 +583,7 @@ class TerminalUI(App):
             self.line(f"×  {exc}", "failed")
         finally:
             self.active_task = None
+            self.running_bash = False
             self.busy = False
             self.status.update("")
             self.input_box.placeholder = "Add a follow-up"
