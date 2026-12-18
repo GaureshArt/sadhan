@@ -15,6 +15,7 @@ Input > .input--cursor { background: #eeeeea; color: #101010; }
 .note, .hint, #preview { color: #acaca6; }
 .answer { margin: 1 0; }
 #activity { height: 1; }
+#queued { height: 1; text-overflow: ellipsis; }
 .hint { height: auto; }
 Collapsible { border: none; background: transparent; padding: 0 0 0 2; margin: 0; }
 CollapsibleTitle { color: #eeeeea; }

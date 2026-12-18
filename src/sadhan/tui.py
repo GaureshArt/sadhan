@@ -13,6 +13,7 @@ from textual.screen import ModalScreen
 from textual.suggester import Suggester
 from textual.widgets import Collapsible, Input, OptionList, Static
 
+from .agent import STEERING_SKIP
 from .event import (
     ContextCompacted,
     ErrorOccurred,
@@ -196,6 +197,8 @@ class TerminalUI(App):
         self.model = model
         self.file_mentions_enabled = True
         self.active_task = None
+        self.steer = None
+        self.pending: list[str] = []
         self.busy = False
         self.activity = ""
         self.frame = 0
@@ -214,6 +217,7 @@ class TerminalUI(App):
         agent.provider.choose_key = self.choose_key
         self.session_keys = {}
         self.submit_prompt = partial(run_prompt, agent)
+        self.steer = agent.steer
         self.file_mentions_enabled = agent.tools.get("read_file") is not None
         self.history = list(agent.state.messages)
         await self.run_async()
@@ -246,6 +250,9 @@ class TerminalUI(App):
             self.save_warning.display = False
             yield self.save_warning
             yield self.status
+            self.queued = Static("", markup=False, id="queued", classes="hint")
+            self.queued.display = False
+            yield self.queued
             self.command_list = OptionList(id="commands", markup=False)
             self.command_list.display = False
             yield self.command_list
@@ -266,7 +273,7 @@ class TerminalUI(App):
 
     def show_session(self):
         self.home_screen.remove_class("welcome")
-        self.input_box.placeholder = "Add a follow-up"
+        self.input_box.placeholder = "Add instructions while Sadhan works" if self.active_task else "Add a follow-up"
         self.footer_info.update(plain(self.model + self.context))
 
     def append(self, widget):
@@ -310,6 +317,11 @@ class TerminalUI(App):
         entry = self.tools.pop(result.tool_use_id, None)
         if entry:
             row, output, title, call = entry
+            if result.is_error and result.content == STEERING_SKIP:
+                row.title = "·  Skipped " + escape(title)
+                output.update(STEERING_SKIP)
+                self.activity = "Working"
+                return
             failed = result.is_error or (call.name == "bash" and re.search(r"\n\[exit code: -?[1-9]\d*\]\Z", result.content))
             row.title = ("×  " if failed else "☒  ") + escape(title)
             row.add_class("failed" if failed else "complete")
@@ -328,6 +340,12 @@ class TerminalUI(App):
             if failed:
                 row.collapsed = False
         self.activity = "Working"
+
+    def show_pending(self):
+        self.queued.display = bool(self.pending)
+        if self.pending:
+            preview = plain(self.pending[-1]).replace("\n", " ")[:120]
+            self.queued.update(f"{len(self.pending)} queued  ·  {preview}")
 
     def tick(self):
         if self.busy:
@@ -383,6 +401,11 @@ class TerminalUI(App):
             self.reply.update(plain(self.reply_text))
             if self.log_view.is_vertical_scroll_end:
                 self.log_view.scroll_end(animate=False)
+        elif isinstance(event, MessageCommitted) and event.steering:
+            if self.pending:
+                self.pending.pop(0)
+                self.show_pending()
+            self.line("›  " + (event.original_prompt or event.message.text), "request")
         elif isinstance(event, MessageCommitted) and event.message.role == "assistant":
             if self.reply is None and event.message.text:
                 self.line(event.message.text, "answer")
@@ -397,6 +420,8 @@ class TerminalUI(App):
         elif isinstance(event, ToolStarted):
             self.start_tool(event.call)
         elif isinstance(event, ToolFinished):
+            if event.result.is_error and event.result.content == STEERING_SKIP and event.call.id not in self.tools:
+                self.start_tool(event.call)
             self.finish_tool(event.result)
         elif isinstance(event, ErrorOccurred):
             self.line("×  " + event.error, "failed")
@@ -490,7 +515,19 @@ class TerminalUI(App):
     @on(Input.Submitted, "#prompt")
     def submit(self, event):
         query = event.value.strip()
-        if not query or self.busy:
+        if not query:
+            return
+        if self.busy:
+            if self.screen is not self.home_screen or not self.active_task or self.active_task.cancelling() or not self.steer:
+                return
+            try:
+                self.steer(query)
+            except ValueError as exc:
+                self.notice(str(exc))
+                return
+            self.pending.append(query)
+            self.show_pending()
+            self.input_box.value = ""
             return
         if self.command_list.display and event.value == query and self.command_matches:
             index = self.command_list.highlighted
@@ -518,6 +555,7 @@ class TerminalUI(App):
             return
         if query.split(maxsplit=1)[0] not in {f"/{name}" for name in BUILTIN_COMMANDS}:
             self.active_task = asyncio.current_task()
+            self.input_box.placeholder = "Add instructions while Sadhan works"
         try:
             await self.submit_prompt(query)
         except asyncio.CancelledError:
@@ -530,3 +568,14 @@ class TerminalUI(App):
             self.active_task = None
             self.busy = False
             self.status.update("")
+            self.input_box.placeholder = "Add a follow-up"
+            if self.pending:
+                if self.input_box.value:
+                    for message in self.pending:
+                        self.notice(f"Unsent · {message}")
+                else:
+                    self.input_box.value = "  ".join(self.pending)
+                    self.input_box.cursor_position = len(self.input_box.value)
+                    self.notice("Unsent instructions returned to the prompt.")
+                self.pending.clear()
+                self.show_pending()
