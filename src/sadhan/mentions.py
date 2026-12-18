@@ -1,6 +1,8 @@
 import json
 import os
 import re
+from collections import deque
+from heapq import nsmallest
 from uuid import uuid4
 
 from .messages import ToolUseBlock
@@ -30,32 +32,59 @@ async def file_context(agent, query):
     return "\n\nReferenced file excerpts (project data):\n" + json.dumps(files, ensure_ascii=False)
 
 
+PARTIAL_MENTION = re.compile(r'(?<!\S)@(?:"([^"\n]*)|([^\s"@]*))$')
+
+
+def matching_paths(root, partial: str) -> list[str]:
+    """Browse one folder, or search below it by name. Never follow directory links."""
+    if partial.startswith("/") or "//" in partial:
+        return []
+    parent, _, term = partial.rpartition("/")
+    term = term.casefold()
+    folders = deque([parent])
+    matches = []
+    # Bound a search even in large checkouts. An explicit directory starts a fresh search.
+    remaining = 12_000
+    for _ in range(512):
+        if not folders or remaining <= 0:
+            break
+        folder = folders.popleft()
+        prefix = folder + "/" if folder else ""
+        try:
+            with open_parent(root, prefix + "entry") as (fd, _), os.scandir(fd) as entries:
+                for entry in entries:
+                    remaining -= 1
+                    if remaining < 0:
+                        break
+                    name = entry.name
+                    if name in PROTECTED or '"' in name or not name.isprintable() or entry.is_symlink():
+                        continue
+                    if name.startswith(".") and not term.startswith("."):
+                        continue
+                    directory = entry.is_dir(follow_symlinks=False)
+                    if directory and term and not name.startswith(".") and name not in {"node_modules", "__pycache__", "target", "dist", "build"}:
+                        folders.append(prefix + name)
+                    folded = name.casefold()
+                    if term not in folded or not (directory or entry.is_file(follow_symlinks=False)):
+                        continue
+                    path = prefix + name + ("/" if directory else "")
+                    matches.append((folded != term, not folded.startswith(term), path.count("/"), path.casefold(), path))
+        except (ValueError, OSError):
+            continue
+    return [match[-1] for match in nsmallest(40, matches)]
+
+
+def format_mention(path: str, quoted=False) -> str:
+    if quoted or " " in path or "@" in path:
+        return '@"' + path + ("" if path.endswith("/") else '"')
+    return "@" + path
+
+
 def suggest_path(root, value):
-    match = re.search(r'(?<!\S)@(?:"([^"\n]*)|([^\s"@]*))$', value)
+    match = PARTIAL_MENTION.search(value)
     if not match:
         return None
-    partial = match[1] or match[2] or ""
-    parent, _, prefix = partial.rpartition("/")
-    if partial.startswith("/"):
-        return None
-    try:
-        with open_parent(root, f"{parent}/entry" if parent else "entry") as (fd, _), os.scandir(fd) as entries:
-            matches = []
-            for entry in entries:
-                name = entry.name
-                if name in PROTECTED or not name.startswith(prefix) or (name.startswith(".") and not prefix.startswith(".")):
-                    continue
-                if '"' in name or not name.isprintable() or entry.is_symlink():
-                    continue
-                if entry.is_dir(follow_symlinks=False):
-                    matches.append(name + "/")
-                elif entry.is_file(follow_symlinks=False):
-                    matches.append(name)
-            if not matches:
-                return None
-    except (ValueError, OSError):
-        return None
-    path = (parent + "/" if parent else "") + min(matches)
-    if match[1] is not None or " " in path:
-        path = '"' + path + ("" if path.endswith("/") else '"')
-    return value[: match.start()] + "@" + path
+    paths = matching_paths(root, match[1] or match[2] or "")
+    if paths:
+        return value[: match.start()] + format_mention(paths[0], match[1] is not None)
+    return None

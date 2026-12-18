@@ -10,7 +10,6 @@ from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.containers import Container, VerticalScroll
 from textual.screen import ModalScreen
-from textual.suggester import Suggester
 from textual.widgets import Collapsible, Input, OptionList, Static
 
 from .agent import STEERING_SKIP
@@ -36,7 +35,7 @@ from .event import (
     ToolStarted,
 )
 from .key_picker import KeyPicker
-from .mentions import suggest_path
+from .mentions import PARTIAL_MENTION, format_mention, matching_paths
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
 from .session_picker import SessionPicker
@@ -122,17 +121,6 @@ def file_change_view(call, result):
     return title, preview
 
 
-class FileSuggester(Suggester):
-    def __init__(self, root):
-        super().__init__(use_cache=False, case_sensitive=True)
-        self.root = root
-
-    async def get_suggestion(self, value):
-        if "@" in value:
-            return await asyncio.to_thread(suggest_path, self.root, value)
-        return None
-
-
 class Approval(ModalScreen[bool]):
     BINDINGS = [("y", "allow", "Allow"), ("n,enter", "deny", "Deny"), ("escape", "app.cancel_run", "Cancel run")]
 
@@ -196,6 +184,7 @@ class TerminalUI(App):
         self.root = root
         self.model = model
         self.file_mentions_enabled = True
+        self.file_query = None
         self.active_task = None
         self.steer = None
         self.pending: list[str] = []
@@ -236,9 +225,7 @@ class TerminalUI(App):
     def compose(self) -> ComposeResult:
         self.header = Static(plain(f"▟  {self.root}"), markup=False, id="header")
         self.log_view = VerticalScroll(id="transcript")
-        self.input_box = Input(
-            placeholder="Ask about this project", id="prompt", suggester=FileSuggester(self.root) if self.file_mentions_enabled else None
-        )
+        self.input_box = Input(placeholder="Ask about this project", id="prompt")
         self.status = Static("", markup=False, id="activity")
         self.footer_info = Static("", markup=False, classes="hint")
         yield self.header
@@ -458,15 +445,51 @@ class TerminalUI(App):
         self.input_box.focus()
 
     def close_commands(self):
+        self.file_query = None
         self.command_list.display = False
         self.commands = {}
         self.command_matches = []
+
+    @work(exclusive=True, group="file-search")
+    async def search_files(self, match):
+        partial = match[1] or match[2] or ""
+        if partial and not partial.endswith("/"):
+            await asyncio.sleep(0.08)
+        paths = await asyncio.to_thread(matching_paths, self.root, partial)
+        if self.file_query is not match:
+            return
+        if self.input_box.value[: self.input_box.cursor_position] != match.string:
+            self.close_commands()
+            return
+        self.command_matches = paths
+        self.command_list.set_options(paths or ["No matching files"])
+        self.command_list.highlighted = 0 if paths else None
+        self.command_list.display = True
+
+    def insert_file(self, path):
+        match = self.file_query
+        self.close_commands()
+        if self.input_box.value[: self.input_box.cursor_position] != match.string:
+            return
+        text = format_mention(path, match[1] is not None)
+        if not path.endswith("/") and self.input_box.cursor_at_end:
+            text += " "
+        self.input_box.replace(text, match.start(), match.end())
+        self.input_box.focus()
 
     @on(Input.Changed, "#prompt")
     async def filter_prompt_commands(self, event):
         value = event.value
         if value != self.input_box.value:
             return
+        cursor = self.input_box.cursor_position
+        if self.file_mentions_enabled and not value.lstrip().startswith("!") and (cursor == len(value) or value[cursor].isspace()):
+            match = PARTIAL_MENTION.search(value[:cursor])
+            if match:
+                self.close_commands()
+                self.file_query = match
+                self.search_files(match)
+                return
         if self.busy or not value.startswith("/") or any(char.isspace() for char in value):
             self.close_commands()
             return
@@ -486,10 +509,12 @@ class TerminalUI(App):
         self.command_list.display = True
 
     def on_key(self, event: events.Key):
-        if not self.command_list.display or self.focused is not self.input_box:
+        if self.focused is not self.input_box or not (self.command_list.display or self.file_query):
             return
         if event.key == "escape":
             self.close_commands()
+        elif self.file_query and event.key in ("tab", "right") and self.command_matches:
+            self.insert_file(self.command_matches[self.command_list.highlighted or 0])
         elif event.key in ("up", "down") and self.command_matches:
             offset = 1 if event.key == "down" else -1
             index = (self.command_list.highlighted or 0) + offset
@@ -505,6 +530,9 @@ class TerminalUI(App):
             self.accept_command(self.command_matches[event.option_index])
 
     def accept_command(self, name):
+        if self.file_query:
+            self.insert_file(name)
+            return
         self.close_commands()
         if name in BUILTIN_COMMANDS:
             self.input_box.value = ""
@@ -517,6 +545,13 @@ class TerminalUI(App):
         query = event.value.strip()
         if not query:
             return
+        if self.file_query:
+            if self.command_matches:
+                self.insert_file(self.command_matches[self.command_list.highlighted or 0])
+                return
+            if not self.command_list.display:
+                return
+            self.close_commands()
         if self.busy:
             if self.screen is not self.home_screen or not self.active_task or self.active_task.cancelling() or not self.steer:
                 return
