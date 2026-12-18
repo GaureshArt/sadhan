@@ -24,9 +24,15 @@ sadhan
 
 To work on another repository, run `sadhan --cwd /path/to/project`. To make the command available outside the activated environment, run `uv tool install --editable .` from the Sadhan checkout.
 
+### Write or paste a multiline prompt
+
+In the terminal UI, **Enter** sends the prompt. **Ctrl+J** inserts a new line. **Shift+Enter** also works in terminals that report it separately from Enter.
+
+Use your terminal's paste shortcut (often Ctrl+Shift+V on Linux). With bracketed paste, Sadhan inserts the entire block at the cursor or replaces the selection, keeping indentation and line breaks. Review it before pressing Enter. The editor grows to eight visible lines, then scrolls. These controls also work while steering.
+
 ### Recall a prompt
 
-In the terminal UI, press ↑ to recall older prompts and ↓ to move forward. Moving past the newest prompt restores your unfinished draft. Edit a recalled prompt before pressing Enter to send it. When a picker is open, the arrows move through its results.
+Press ↑ on the first visible row of a prompt to recall older prompts and ↓ on the last row to move forward. Within a prompt, the arrows move between lines, including wrapped lines. Moving past the newest prompt restores your unfinished draft. Edit a recalled prompt before pressing Enter to send it. When a picker is open, the arrows move through its results.
 
 History holds up to 100 prompts from the current conversation, including steering messages. It skips consecutive duplicates, built-in commands and local `!` commands. Reopening a saved session restores its prompts. Older sessions may omit prompts that included file excerpts or skill instructions.
 

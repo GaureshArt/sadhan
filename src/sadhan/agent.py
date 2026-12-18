@@ -51,8 +51,9 @@ class Agent:
         """Queue input synchronously on the running agent's event loop."""
         if self._steering is None or self.state.status != "running":
             raise ValueError("No active run. Submit again when ready.")
-        query = query.strip()
-        if not query or query.startswith("/"):
+        if "\n" not in query:
+            query = query.strip()
+        if not query.strip() or query.lstrip().startswith("/"):
             raise ValueError("Enter a message. Commands and skills are available after the run.")
         if len(self._steering) >= MAX_PENDING or sum(map(len, self._steering)) + len(query) > MAX_PENDING_CHARS:
             raise ValueError(f"Queue limit reached ({MAX_PENDING} messages or {MAX_PENDING_CHARS:,} characters).")

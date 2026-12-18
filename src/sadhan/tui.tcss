@@ -8,9 +8,9 @@ Screen { background: #101010; color: #eeeeea; padding: 0 2; }
 .welcome #entry { width: 88%; max-width: 100; }
 .welcome #wordmark { display: block; color: #f6f6f0; text-style: bold; }
 .welcome #location { display: block; margin: 1 0; color: #a1a19d; }
-#prompt, #prompt:focus { border: solid #767672; background: #101010; color: #eeeeea; padding: 0 1; height: 3; }
+#prompt, #prompt:focus { border: solid #767672; background: #101010; color: #eeeeea; padding: 0 1; height: auto; min-height: 3; max-height: 10; scrollbar-size-vertical: 1; }
 #prompt:focus { border: solid #b7b7b0; }
-Input > .input--cursor { background: #eeeeea; color: #101010; }
+#prompt .text-area--cursor { background: #eeeeea; color: #101010; }
 .request { background: #262625; padding: 0 1; margin: 1 0; }
 .note, .hint, #preview { color: #acaca6; }
 .answer { margin: 1 0; }

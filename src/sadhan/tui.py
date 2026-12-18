@@ -10,8 +10,9 @@ from rich.text import Text
 from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.containers import Container, VerticalScroll
+from textual.message import Message
 from textual.screen import ModalScreen
-from textual.widgets import Collapsible, Input, OptionList, Static
+from textual.widgets import Collapsible, OptionList, Static, TextArea
 
 from .agent import STEERING_SKIP
 from .event import (
@@ -176,6 +177,44 @@ class SkillPicker(ModalScreen[str | None]):
         self.dismiss(None)
 
 
+class Prompt(TextArea):
+    """Multiline editor with explicit submission and a fresh undo stack per draft."""
+
+    class Submitted(Message):
+        def __init__(self, value: str):
+            super().__init__()
+            self.value = value
+
+    @property
+    def value(self):
+        return self.text
+
+    @value.setter
+    def value(self, text):
+        self.load_text(text)
+        self.move_cursor(self.document.end)
+
+    @property
+    def cursor_position(self):
+        return self.document.get_index_from_location(self.cursor_location)
+
+    def on_key(self, event: events.Key):
+        if event.key == "enter":
+            self.post_message(self.Submitted(self.text))
+        elif event.key in ("shift+enter", "ctrl+j"):
+            self.replace("\n", *self.selection, maintain_selection_offset=False)
+        elif event.key == "ctrl+d":
+            self.app.exit()
+        else:
+            return
+        event.prevent_default()
+        event.stop()
+
+    def on_paste(self, event: events.Paste):
+        event.stop()
+        event.text = plain(event.text.replace("\r\n", "\n").replace("\r", "\n"))
+
+
 class TerminalUI(App):
     CSS_PATH = "tui.tcss"
     BINDINGS = [("ctrl+d,ctrl+q", "quit", "Quit"), ("escape", "cancel_run", "Cancel run")]
@@ -232,7 +271,7 @@ class TerminalUI(App):
     def compose(self) -> ComposeResult:
         self.header = Static(plain(f"▟  {self.root}"), markup=False, id="header")
         self.log_view = VerticalScroll(id="transcript")
-        self.input_box = Input(placeholder="Ask about this project", id="prompt")
+        self.input_box = Prompt(placeholder="Ask about this project · Ctrl+J for a new line", id="prompt", highlight_cursor_line=False)
         self.status = Static("", markup=False, id="activity")
         self.footer_info = Static("", markup=False, classes="hint")
         yield self.header
@@ -458,7 +497,6 @@ class TerminalUI(App):
     def insert_skill(self, name):
         if name:
             self.input_box.value = f"/{name} "
-            self.input_box.cursor_position = len(self.input_box.value)
         self.input_box.focus()
 
     def close_commands(self):
@@ -485,9 +523,8 @@ class TerminalUI(App):
         if self.history_offset == 0:
             self.draft = self.input_box.value
         self.history_offset = offset
-        with self.input_box.prevent(Input.Changed):
+        with self.input_box.prevent(Prompt.Changed):
             self.input_box.value = self.prompts[-offset] if offset else self.draft
-            self.input_box.cursor_position = len(self.input_box.value)
 
     @work(exclusive=True, group="file-search")
     async def search_files(self, match):
@@ -511,19 +548,18 @@ class TerminalUI(App):
         if self.input_box.value[: self.input_box.cursor_position] != match.string:
             return
         text = format_mention(path, match[1] is not None)
-        if not path.endswith("/") and self.input_box.cursor_at_end:
+        if not path.endswith("/") and self.input_box.cursor_at_end_of_text:
             text += " "
-        self.input_box.replace(text, match.start(), match.end())
+        start = self.input_box.document.get_location_from_index(match.start())
+        self.input_box.replace(text, start, self.input_box.cursor_location, maintain_selection_offset=False)
         self.input_box.focus()
 
-    @on(Input.Changed, "#prompt")
+    @on(Prompt.Changed, "#prompt")
     async def filter_prompt_commands(self, event):
-        value = event.value
-        if value != self.input_box.value:
-            return
-        cursor = self.input_box.cursor_position
-        if self.file_mentions_enabled and not value.lstrip().startswith("!") and (cursor == len(value) or value[cursor].isspace()):
-            match = PARTIAL_MENTION.search(value[:cursor])
+        value = self.input_box.value
+        if self.file_mentions_enabled and "@" in value and not value.lstrip().startswith("!"):
+            cursor = self.input_box.cursor_position
+            match = PARTIAL_MENTION.search(value[:cursor]) if cursor == len(value) or value[cursor].isspace() else None
             if match:
                 self.close_commands()
                 self.file_query = match
@@ -552,6 +588,10 @@ class TerminalUI(App):
             return
         if not (self.command_list.display or self.file_query):
             if event.key not in ("up", "down"):
+                return
+            wrapped = self.input_box.wrapped_document
+            row = wrapped.location_to_offset(self.input_box.cursor_location).y
+            if row != (0 if event.key == "up" else wrapped.height - 1):
                 return
             self.recall(event.key == "up")
         elif event.key == "escape":
@@ -583,11 +623,13 @@ class TerminalUI(App):
         else:
             self.insert_skill(name)
 
-    @on(Input.Submitted, "#prompt")
+    @on(Prompt.Submitted)
     def submit(self, event):
         query = event.value.strip()
         if not query:
             return
+        if "\n" in event.value and not query.startswith(("/", "!")):
+            query = event.value
         if self.file_query:
             if self.command_matches:
                 self.insert_file(self.command_matches[self.command_list.highlighted or 0])
@@ -669,8 +711,7 @@ class TerminalUI(App):
                     for message in self.pending:
                         self.notice(f"Unsent · {message}")
                 else:
-                    self.input_box.value = "  ".join(self.pending)
-                    self.input_box.cursor_position = len(self.input_box.value)
+                    self.input_box.value = "\n\n".join(self.pending)
                     self.notice("Unsent instructions returned to the prompt.")
                 self.pending.clear()
                 self.show_pending()
