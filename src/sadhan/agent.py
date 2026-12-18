@@ -1,11 +1,17 @@
 import asyncio
+from collections import deque
 
 from litellm.exceptions import APIConnectionError, AuthenticationError, ContextWindowExceededError, Timeout
 
 from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
+from .mentions import file_context
 from .messages import Message, TextBlock, ToolResultBlock
 from .progress import RunProgress
 from .state import State
+
+MAX_PENDING = 8
+MAX_PENDING_CHARS = 16_000
+STEERING_SKIP = "Skipped because the user provided new instructions."
 
 
 def provider_failure(exc):
@@ -39,16 +45,53 @@ class Agent:
         self.hooks = hooks
         self._is_step_tool_failed = False
         self.compactor = compactor
+        self._steering: deque[str] | None = None
 
-    def _commit(self, message: Message, original_prompt: str | None = None):
+    def steer(self, query: str) -> None:
+        """Queue input synchronously on the running agent's event loop."""
+        if self._steering is None or self.state.status != "running":
+            raise ValueError("No active run. Submit again when ready.")
+        query = query.strip()
+        if not query or query.startswith("/"):
+            raise ValueError("Enter a message. Commands and skills are available after the run.")
+        if len(self._steering) >= MAX_PENDING or sum(map(len, self._steering)) + len(query) > MAX_PENDING_CHARS:
+            raise ValueError(f"Queue limit reached ({MAX_PENDING} messages or {MAX_PENDING_CHARS:,} characters).")
+        self._steering.append(query)
+
+    def _commit(self, message: Message, original_prompt: str | None = None, *, steering: bool = False):
         self.state.add(message)
-        self.bus.emit(MessageCommitted(message=message, original_prompt=original_prompt))
+        self.bus.emit(MessageCommitted(message=message, original_prompt=original_prompt, steering=steering))
+
+    async def _prepare_step(self):
+        # Only the run loop writes history. Keep the whole batch pending through
+        # file reads and compaction so a failure leaves the original drafts intact.
+        prepared = []
+        while True:
+            while len(prepared) < len(self._steering):
+                query = self._steering[len(prepared)]
+                try:
+                    context = await file_context(self, query)
+                except Exception as exc:
+                    raise ValueError(f"File mention: {exc}") from exc
+                prepared.append(Message.user(query + context))
+            if self.compactor:
+                messages = self.state.messages
+                fresh = await self.compactor.maybe_compact([*messages, *prepared] if prepared else messages, self.tools.schemas())
+                if fresh is not None:
+                    # Compaction preserves the suffix from the last assistant onward.
+                    self.state.messages = fresh[: -len(prepared)] if prepared else fresh
+            if len(prepared) == len(self._steering):
+                break
+
+        if prepared:
+            if getattr(self.config, "max_cost", None) is not None:
+                self.provider.check_budget()
+            self._progress.rounds = 0
+            for message in prepared:
+                self._commit(message, self._steering.popleft(), steering=True)
 
     async def _step(self):
-        if self.compactor:
-            fresh = await self.compactor.maybe_compact(self.state.messages, self.tools.schemas())
-            if fresh is not None:
-                self.state.messages = fresh
+        await self._prepare_step()
         messages = self.state.messages
         if reminder := self._correction or self._progress.reminder():
             messages = [*messages, Message.user(reminder)]
@@ -93,16 +136,17 @@ class Agent:
         self._correction = None
         self._commit(reply)
 
-        if not reply.tool_uses:
-            return True
+        calls = reply.tool_uses
+        if not calls:
+            return not self._steering
         results = []
-        for call in reply.tool_uses:
+        for call in calls:
+            if self._steering:
+                self._skip_remaining(calls, results, STEERING_SKIP)
+                break
             limit = getattr(self.config, "max_tool_calls", None)
             if limit is not None and self._tool_calls >= limit:
-                for pending in reply.tool_uses[len(results) :]:
-                    result = ToolResultBlock(tool_use_id=pending.id, content="Skipped because the tool call limit was reached.", is_error=True)
-                    results.append(result)
-                    self.bus.emit(ToolFinished(call=pending, result=result))
+                self._skip_remaining(calls, results, "Skipped because the tool call limit was reached.")
                 self._commit(Message(role="user", content=results))
                 raise RuntimeError(f"Tool call limit reached ({limit}).")
             self._tool_calls += 1
@@ -115,20 +159,22 @@ class Agent:
             else:
                 try:
                     args = tool.params.model_validate(call.input)
+                    reason = None
                     for hook in self.hooks:
+                        if self._steering:
+                            break
                         reason = await hook(call)
                         if reason is not None:
-                            tool_result = ToolResultBlock(tool_use_id=call.id, content=f"[BLOCKED] {reason}", is_error=True)
                             break
+                    if reason is not None:
+                        tool_result = ToolResultBlock(tool_use_id=call.id, content=f"[BLOCKED] {reason}", is_error=True)
+                    elif self._steering:
+                        tool_result = ToolResultBlock(tool_use_id=call.id, content=STEERING_SKIP, is_error=True)
                     else:
                         output = await tool.run(args)
                         tool_result = ToolResultBlock(tool_use_id=call.id, content=output)
                 except asyncio.CancelledError:
-                    for pending in reply.tool_uses[len(results) :]:
-                        detail = "Interrupted by user." if pending.id == call.id else "Skipped because the run was cancelled."
-                        result = ToolResultBlock(tool_use_id=pending.id, content=detail, is_error=True)
-                        results.append(result)
-                        self.bus.emit(ToolFinished(call=pending, result=result))
+                    self._skip_remaining(calls, results, "Skipped because the run was cancelled.", interrupted=True)
                     self._commit(Message(role="user", content=results))
                     raise
                 except Exception as exc:
@@ -137,12 +183,21 @@ class Agent:
             self.bus.emit(ToolFinished(call=call, result=tool_result))
             results.append(tool_result)
 
-        self._progress.record(reply.tool_uses, results)
+        self._progress.record(calls, results)
         self._commit(Message(role="user", content=results))
         return False
 
+    def _skip_remaining(self, calls, results, reason, *, interrupted=False):
+        for call in calls[len(results) :]:
+            detail = "Interrupted by user." if interrupted else reason
+            interrupted = False
+            result = ToolResultBlock(tool_use_id=call.id, content=detail, is_error=True)
+            results.append(result)
+            self.bus.emit(ToolFinished(call=call, result=result))
+
     async def run(self, user_query: str, *, original_prompt: str | None = None):
-        self._commit(Message.user(user_query), original_prompt)
+        if self._steering is not None:
+            raise RuntimeError("An agent run is already active.")
         self.state.status = "running"
         self.state.step = 0
         self.state.reset_error()
@@ -154,7 +209,9 @@ class Agent:
         if getattr(self.config, "max_cost", None) is not None:
             self.provider.reset_budget(self.config.max_cost)
         timeout = getattr(self.config, "timeout", None)
+        self._steering = deque()
         try:
+            self._commit(Message.user(user_query), original_prompt)
             async with asyncio.timeout(timeout):
                 return await self._run_steps()
         except TimeoutError:
@@ -163,6 +220,8 @@ class Agent:
             self.state.status = "cancelled"
             self.bus.emit(RunFinished(status="cancelled"))
             raise
+        finally:
+            self._steering = None
 
     def _stop(self, message: str):
         self.state.status = "error"

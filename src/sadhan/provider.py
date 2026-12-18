@@ -147,6 +147,10 @@ class LiteLLMProvider(Provider):
         self.max_cost = max_cost
         self.spent = 0.0
 
+    def check_budget(self) -> None:
+        if self.max_cost is not None and self.spent >= self.max_cost:
+            raise CostLimitError(f"Cost limit reached (${self.spent:.6f} spent, ${self.max_cost:g} limit).")
+
     def _charge(self, response, chunks) -> None:
         try:
             cost = getattr(getattr(response, "usage", None), "cost", None)
@@ -179,8 +183,7 @@ class LiteLLMProvider(Provider):
     async def chat(
         self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None
     ) -> ChatResult:
-        if self.max_cost is not None and self.spent >= self.max_cost:
-            raise CostLimitError(f"Cost limit reached (${self.spent:.6f} spent, ${self.max_cost:g} limit).")
+        self.check_budget()
         wire = self._to_wire(messages=messages, system_prompt=system_prompt)
         kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True, "max_retries": 0}
         if self.max_cost is not None:
