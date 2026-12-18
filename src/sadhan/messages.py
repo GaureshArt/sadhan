@@ -28,6 +28,8 @@ Block = Annotated[TextBlock | ToolResultBlock | ToolUseBlock, Field(discriminato
 class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: list[Block]
+    # Keep the editable request when a skill or file reference expanded it.
+    original_prompt: str | None = Field(default=None, exclude_if=lambda value: value is None)
     # Invalid provider replies are discarded before entering session history.
     response_error: str | None = Field(default=None, exclude=True)
 

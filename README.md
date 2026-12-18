@@ -24,6 +24,12 @@ sadhan
 
 To work on another repository, run `sadhan --cwd /path/to/project`. To make the command available outside the activated environment, run `uv tool install --editable .` from the Sadhan checkout.
 
+### Recall a prompt
+
+In the terminal UI, press ↑ to recall older prompts and ↓ to move forward. Moving past the newest prompt restores your unfinished draft. Edit a recalled prompt before pressing Enter to send it. When a picker is open, the arrows move through its results.
+
+History holds up to 100 prompts from the current conversation, including steering messages. It skips consecutive duplicates, built-in commands and local `!` commands. Reopening a saved session restores its prompts. Older sessions may omit prompts that included file excerpts or skill instructions.
+
 ### Steer a running task
 
 While Sadhan is working in the terminal UI, type a correction and press **Enter**. For example, while tests are running, send **“Explain the failure before editing any files.”** The prompt shows how many messages are queued and previews the latest one.

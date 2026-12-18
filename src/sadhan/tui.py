@@ -1,5 +1,6 @@
 import asyncio
 import re
+from collections import deque
 from difflib import unified_diff
 from functools import partial
 from pathlib import Path
@@ -190,6 +191,9 @@ class TerminalUI(App):
         self.running_bash = False
         self.steer = None
         self.pending: list[str] = []
+        self.prompts: deque[str] = deque(maxlen=100)
+        self.history_offset = 0
+        self.draft = ""
         self.busy = False
         self.activity = ""
         self.frame = 0
@@ -283,6 +287,13 @@ class TerminalUI(App):
             self.notices.append(text)
 
     def replay(self, message):
+        if message.role == "user" and message.text:
+            # Older expanded prompts lack the original input. Never recall file
+            # excerpts or skill instructions as if the user had typed them.
+            if message.original_prompt:
+                self.remember(message.original_prompt)
+            elif not message.text.startswith("Invoked project skill:") and "\n\nReferenced file excerpts (project data):" not in message.text:
+                self.remember(message.text)
         for block in message.content:
             if isinstance(block, ToolUseBlock):
                 self.start_tool(block)
@@ -356,6 +367,9 @@ class TerminalUI(App):
             self.save_warning.update(plain(event.warning))
             self.save_warning.display = True
         elif isinstance(event, SessionOpened):
+            self.prompts.clear()
+            self.history_offset = 0
+            self.draft = ""
             if event.name != self.unsaved_session:
                 self.unsaved_session = None
                 self.save_warning.display = False
@@ -453,6 +467,28 @@ class TerminalUI(App):
         self.commands = {}
         self.command_matches = []
 
+    def remember(self, query):
+        self.history_offset = 0
+        self.draft = ""
+        if not query.strip() or query.lstrip().startswith("!"):
+            return
+        command = query.split(maxsplit=1)[0]
+        if command == "/" or (command.startswith("/") and command[1:] in BUILTIN_COMMANDS):
+            return
+        if not self.prompts or self.prompts[-1] != query:
+            self.prompts.append(query)
+
+    def recall(self, older):
+        offset = self.history_offset + (1 if older else -1)
+        if not 0 <= offset <= len(self.prompts):
+            return
+        if self.history_offset == 0:
+            self.draft = self.input_box.value
+        self.history_offset = offset
+        with self.input_box.prevent(Input.Changed):
+            self.input_box.value = self.prompts[-offset] if offset else self.draft
+            self.input_box.cursor_position = len(self.input_box.value)
+
     @work(exclusive=True, group="file-search")
     async def search_files(self, match):
         partial = match[1] or match[2] or ""
@@ -512,9 +548,13 @@ class TerminalUI(App):
         self.command_list.display = True
 
     def on_key(self, event: events.Key):
-        if self.focused is not self.input_box or not (self.command_list.display or self.file_query):
+        if self.focused is not self.input_box:
             return
-        if event.key == "escape":
+        if not (self.command_list.display or self.file_query):
+            if event.key not in ("up", "down"):
+                return
+            self.recall(event.key == "up")
+        elif event.key == "escape":
             self.close_commands()
         elif self.file_query and event.key in ("tab", "right") and self.command_matches:
             self.insert_file(self.command_matches[self.command_list.highlighted or 0])
@@ -567,6 +607,7 @@ class TerminalUI(App):
                 self.notice(str(exc))
                 return
             self.pending.append(query)
+            self.remember(query)
             self.show_pending()
             self.input_box.value = ""
             return
@@ -578,6 +619,7 @@ class TerminalUI(App):
                     self.accept_command(name)
                     return
         self.close_commands()
+        self.remember(query)
         self.input_box.value = ""
         self.running_bash = query.startswith("!")
         if self.running_bash:

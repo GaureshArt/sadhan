@@ -59,6 +59,8 @@ class Agent:
         self._steering.append(query)
 
     def _commit(self, message: Message, original_prompt: str | None = None, *, steering: bool = False):
+        if original_prompt is not None and original_prompt != message.text:
+            message.original_prompt = original_prompt
         self.state.add(message)
         self.bus.emit(MessageCommitted(message=message, original_prompt=original_prompt, steering=steering))
 
