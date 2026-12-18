@@ -4,7 +4,7 @@ Sadhan is a terminal coding agent for Linux. Point it at a project, give it a ta
 
 **Status:** Alpha · **Runtime:** Python 3.12+ · **License:** MIT
 
-[Quick start](#quick-start) · [Commands](#commands) · [Models and keys](#models-and-keys) · [Architecture](#architecture) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Steering](#steer-a-running-task) · [Commands](#commands) · [Models and keys](#models-and-keys) · [Architecture](#architecture) · [Contributing](CONTRIBUTING.md)
 
 ## Quick start
 
@@ -24,15 +24,25 @@ sadhan
 
 To work on another repository, run `sadhan --cwd /path/to/project`. To make the command available outside the activated environment, run `uv tool install --editable .` from the Sadhan checkout.
 
+### Steer a running task
+
+While Sadhan is working in the terminal UI, type a correction and press **Enter**. For example, while tests are running, send **“Explain the failure before editing any files.”** The prompt shows how many messages are queued and previews the latest one.
+
+Sadhan lets the current tool or model response finish, skips any tools from that response that haven't started, then sends the tool results and your messages in order on the next model request. Even if the model was writing a final answer, Sadhan continues within the same run. Steering can't undo work already performed.
+
+- You can queue up to 8 messages totaling 16,000 characters. If a message won't fit, it stays in the prompt. You can include `@file` mentions. Wait for the run to finish before using slash commands or skills.
+- **Esc** cancels the run. If the run stops with messages still queued, Sadhan returns them to the prompt for review. If you're already typing, it preserves your draft and displays the unsent messages in the transcript. Queued messages stay in memory until committed to the conversation.
+- Steering is available in the terminal UI only. In a Bash approval dialog, **Enter** still denies the command.
+
 ### Limit a run
 
 ```bash
 sadhan --max-steps 50 --max-tool-calls 80 --timeout 900 --max-cost 0.05 "Fix the failing test"
 ```
 
-Limits reset for each prompt, including in interactive sessions. One step is one agent iteration, including a retry. A step can request several tools. The default is 100 steps. The other limits are optional.
+Limits reset when you start a new run. Steering shares the current run's remaining limits. One step is one agent iteration, including a retry. A step can request several tools. The default is 100 steps. The other limits are optional.
 
-| Flag | Limit per prompt |
+| Flag | Limit per run |
 |---|---|
 | `--max-steps` or `--max-iterations` | Agent iterations, separate from any summarization requests |
 | `--max-tool-calls` | Individual tool attempts, including blocked calls |
