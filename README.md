@@ -1,6 +1,6 @@
 # Sadhan
 
-Sadhan is a terminal coding agent for Linux. Point it at a project, give it a task, and follow the conversation as the model reads files, proposes edits, runs Bash commands, and uses their output to decide what to do next. You can inspect tool results as they arrive and resume the conversation later.
+Sadhan is a terminal coding agent for Linux. Describe a task in text, attach screenshots with a vision model, or combine both in one prompt. Follow the conversation as the model reads files, proposes edits, runs Bash commands, and uses their output to decide what to do next. You can inspect tool results as they arrive and resume the conversation later.
 
 **Status:** Alpha · **Runtime:** Python 3.12+ · **License:** MIT
 
@@ -32,12 +32,21 @@ Use your terminal's paste shortcut (often Ctrl+Shift+V on Linux). With bracketed
 
 ### Use images
 
-Choose a vision model with `/models`. Copy a screenshot and press **Ctrl+V** in the terminal UI. Click a purple label such as `[clipboard-1.png ×]` to remove that image, or press **Backspace** at the start of the prompt to remove the last attachment. Add a question and press Enter to send. You can also attach images while steering.
+Choose a vision model with `/models`. Sadhan checks LiteLLM's vision flag or the selected Ollama model's capabilities.
+
+| Prompt input | Terminal UI | Plain mode and one-shot CLI |
+| --- | --- | --- |
+| Text | Type or paste | Type or pass a prompt |
+| Project image | Type `@screen.png` | Include `@screen.png` in the prompt |
+| Clipboard image | Press **Ctrl+V** | Save the image in the project and mention it with `@` |
+
+With a vision model, send an image alone or combine images and text. For example, try **Compare @before.png with @"screens/after login.png" and explain why the button moved.** With a text-only model or unknown image support, Sadhan skips the images, displays a notice and sends any remaining text. An image-only prompt then makes no model request.
+
+Click a purple label such as `[clipboard-1.png ×]` to remove that image, or press **Backspace** at the start of the prompt to remove the last attachment. Press Enter to send. You can also attach images while steering.
 
 Clipboard images require `wl-paste` from `wl-clipboard` on Wayland or `xclip` on X11. Use your terminal's normal paste shortcut for text. If the terminal intercepts Ctrl+V, save the image in the project and type **“Explain the layout issue in @screen.png”**. Project image mentions also work in plain mode and one-shot prompts. They use the file approval hooks and are disabled by `--no-files`.
 
 - Attach up to four PNG, JPEG, WebP or GIF images per prompt, each up to 8 MiB and 16 megapixels. Sadhan sends the first frame as PNG, removes embedded metadata and limits the longest edge to 2,048 pixels. The resulting PNG must also fit within 8 MiB.
-- Sadhan checks LiteLLM's vision flag or the selected Ollama model's capabilities. If image support is absent or unknown, Sadhan skips the images, displays a notice and sends any remaining text. An image-only prompt then makes no model request.
 - When a chat model returns an image, Sadhan displays a colored terminal preview for embedded images or a link for HTTPS results. It doesn't fetch remote images automatically.
 - **Privacy.** Sent images and generated images or links are stored in the project's session transcript. Resuming the conversation can send earlier input images to the selected vision model. Check screenshots for secrets before submitting.
 
