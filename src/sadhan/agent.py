@@ -1,6 +1,7 @@
 import asyncio
 from collections import deque
 
+import httpx
 from litellm.exceptions import APIConnectionError, AuthenticationError, ContextWindowExceededError, Timeout
 
 from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
@@ -15,22 +16,58 @@ MAX_PENDING_CHARS = 16_000
 STEERING_SKIP = "Skipped because the user provided new instructions."
 
 
-def provider_failure(exc):
+def payment_details(exc):
+    # LiteLLM can wrap the original HTTP response several exceptions deep.
+    for _ in range(8):
+        if exc is None:
+            break
+        response = getattr(exc, "response", None)
+        try:
+            error = response.json()["error"]
+            metadata = error.get("metadata") or {}
+            source = metadata.get("limit_source")
+            message = str(error.get("message", "")).lower()
+            token_limit = metadata.get("reason") == "weight_exceeds_budget" or "fewer max_tokens" in message
+            delay = str(getattr(response, "headers", {}).get("retry-after", ""))
+            seconds = int(delay) if delay.isdecimal() and len(delay) <= 2 else 0
+            return source, seconds if seconds <= 60 else 0, token_limit
+        except (AttributeError, KeyError, TypeError, ValueError, httpx.StreamError):
+            exc = getattr(exc, "__cause__", None) or getattr(exc, "__context__", None)
+    return None, 0, False
+
+
+def provider_failure(exc, backoff=1):
+    """Return a safe message and seconds to wait before retrying, or zero to stop."""
     status = getattr(exc, "status_code", None)
     if isinstance(exc, AuthenticationError) or status == 401:
-        return "Provider authentication failed. Use /models to change credentials.", False
+        return "Provider authentication failed. Use /models to change credentials.", 0
+    if status == 402:
+        source, delay, token_limit = payment_details(exc)
+        hints = {
+            "openrouter_key_limit": "Check the API key's spending limit.",
+            "openrouter_credits": "Account credits cannot cover this request.",
+            "openrouter_in_flight_budget": "Wait for pending OpenRouter charges to settle before retrying.",
+            "openrouter_workspace_budget": "Check the workspace budget.",
+            "openrouter_guardrail_budget": "Check the guardrail budget.",
+        }
+        hint = hints.get(source) if isinstance(source, str) else None
+        if token_limit:
+            hint = "The requested token allowance exceeds the available budget. Lower max_tokens."
+        elif source == "openrouter_in_flight_budget" and delay:
+            return "Provider budget error (HTTP 402). OpenRouter has pending charges.", delay
+        return "Provider budget error (HTTP 402). " + (hint or "Check account credits and API key limits."), 0
     if isinstance(exc, ContextWindowExceededError) or status == 413:
-        return "Request exceeds the model limit. Shorten the prompt or choose a larger context window with /models.", False
+        return "Request exceeds the model limit. Shorten the prompt or choose a larger context window with /models.", 0
     if getattr(exc, "rate_limit_type", None) == "budget" or getattr(exc, "code", None) == "insufficient_quota":
-        return "Provider quota exhausted. Check the account budget or choose another provider with /models.", False
+        return "Provider quota exhausted. Check the account budget or choose another provider with /models.", 0
     if status in (403, 404):
-        return "Model or endpoint unavailable for these credentials. Check /models and the API base.", False
+        return "Model or endpoint unavailable for these credentials. Check /models and the API base.", 0
     server_error = isinstance(status, int) and 500 <= status < 600
     if isinstance(exc, (APIConnectionError, Timeout, ConnectionError, TimeoutError)) or status in (408, 429) or server_error:
-        return f"Temporary provider failure ({status or type(exc).__name__}).", True
+        return f"Temporary provider failure ({status or type(exc).__name__}).", backoff
     if isinstance(status, int) and 400 <= status < 500:
-        return f"Provider rejected the request (HTTP {status}). Check the selected model and request settings.", False
-    return str(exc) or type(exc).__name__, False
+        return f"Provider rejected the request (HTTP {status}). Check the selected model and request settings.", 0
+    return str(exc) or type(exc).__name__, 0
 
 
 class Agent:
@@ -254,9 +291,9 @@ class Agent:
                 self._is_step_tool_failed = False
             except Exception as exc:
                 self.state.record_error()
-                message, temporary = provider_failure(exc)
-                if temporary and self.state.consecutive_errors < self.config.max_consecutive_errors and self.state.step < self.config.max_steps:
-                    retry_delay = min(2 ** (self.state.consecutive_errors - 1), 8)
+                backoff = min(2 ** (self.state.consecutive_errors - 1), 8)
+                message, retry_delay = provider_failure(exc, backoff)
+                if retry_delay and self.state.consecutive_errors < self.config.max_consecutive_errors and self.state.step < self.config.max_steps:
                     self.bus.emit(ErrorOccurred(error=f"{message} Retrying in {retry_delay}s."))
                     continue
                 self._stop(message)
