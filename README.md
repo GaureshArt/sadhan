@@ -119,7 +119,9 @@ In plain mode, use `/models MODEL [EFFORT]`, `/sessions open ID`, or `/sessions 
 
 ## Models and keys
 
-Model IDs determine the route. For example, `gpt-4o` uses OpenAI and `openrouter/openai/gpt-4o` uses OpenRouter. The picker lists catalog models across providers. Your account and endpoint determine which ones you can call.
+Open `/models` and search by provider, model, or both (for example, `openrouter deepseek`). Use **Shift+↑/↓** or click a provider to browse its models. Use **↑/↓** to highlight a model, **Tab** to change reasoning effort, and **Enter** to choose credentials. A dot marks the active model.
+
+Check the full ID below the list before selecting. For example, `gpt-4o` uses OpenAI and `openrouter/openai/gpt-4o` uses OpenRouter. Your account and endpoint determine which models you can call.
 
 | Credential choice | When to use it |
 | --- | --- |

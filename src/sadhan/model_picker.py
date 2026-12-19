@@ -1,17 +1,38 @@
+from collections import Counter
+
+import litellm
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 
 from .event import ModelsListed
 
 
+def provider_name(name):
+    prefix, slash, _ = name.partition("/")
+    return prefix if slash else litellm.model_cost.get(name, {}).get("litellm_provider", "")
+
+
+def model_labels(provider, names, active):
+    # Keep namespaces when two publishers or regions share the same model ID.
+    counts = Counter(name.rsplit("/", 1)[-1] for name in names)
+    for name in names:
+        label = name.rsplit("/", 1)[-1]
+        if counts[label] > 1:
+            label = name.removeprefix(f"{provider}/")
+        yield ("● " if name == active else "  ") + label
+
+
 class ModelPicker(ModalScreen[tuple[str, str] | None]):
     BINDINGS = [
         Binding("tab", "cycle_effort", priority=True),
-        Binding("down", "move(1)", priority=True),
-        Binding("up", "move(-1)", priority=True),
+        Binding("down", "move('models', 1)", priority=True),
+        Binding("up", "move('models', -1)", priority=True),
+        Binding("shift+down", "move('providers', 1)", priority=True),
+        Binding("shift+up", "move('providers', -1)", priority=True),
         ("escape", "close", "Close"),
     ]
 
@@ -19,50 +40,88 @@ class ModelPicker(ModalScreen[tuple[str, str] | None]):
         super().__init__()
         self.catalog = catalog
         self.efforts = {catalog.active: catalog.effort}
-        self.names = []
+        self.groups: dict[str, list[str]] = {}
+        self.names: list[str] = []
+        self.providers = OptionList(id="providers", markup=False)
+        self.models = OptionList(id="models", markup=False)
 
     def compose(self) -> ComposeResult:
-        yield Input(placeholder="/models   Search models", id="model-search")
-        yield OptionList(markup=False)
+        yield Input(placeholder="Search providers and models", id="model-search")
+        with Horizontal():
+            with Vertical(id="provider-column"):
+                yield Static("Provider", classes="column-title")
+                yield self.providers
+            with Vertical():
+                yield Static("Model", classes="column-title")
+                yield self.models
         yield Static("", id="effort", markup=False)
-        hint = "↑ ↓ select   ·   tab effort   ·   enter choose credentials   ·   esc close"
-        yield Static(f"{self.catalog.source}   ·   {hint}", classes="hint", markup=False)
+        yield Static("↑↓ model   Shift+↑↓ provider   Tab effort   Enter choose   Esc close", classes="hint")
+        yield Static(self.catalog.source, classes="hint", markup=False)
 
     def on_mount(self):
         self.filter_models("")
         self.query_one(Input).focus()
 
     def filter_models(self, query):
-        models = self.catalog.models
-        self.names = [name for name in models if query.casefold() in name.casefold()]
-        options = self.query_one(OptionList)
-        options.set_options([("● " if name == self.catalog.active else "  ") + name for name in self.names])
-        if self.names:
-            options.highlighted = self.names.index(self.catalog.active) if self.catalog.active in self.names else 0
-        self.show_effort()
+        terms = query.casefold().split()
+        self.groups = {}
+        exact = set()
+        for name in self.catalog.models:
+            provider = provider_name(name)
+            text = (name if "/" in name else f"{provider}/{name}").casefold()
+            if all(term in text for term in terms):
+                self.groups.setdefault(provider, []).append(name)
+                if text in terms or name.casefold() in terms:
+                    exact.add(provider)
+
+        active = provider_name(self.catalog.active)
+        self.routes = sorted(self.groups, key=lambda p: (p not in terms, p not in exact, p != active, p))
+        with self.providers.prevent(OptionList.OptionHighlighted):
+            self.providers.set_options([f"{provider or 'Custom'}  ·  {len(self.groups[provider])}" for provider in self.routes])
+            self.providers.highlighted = 0
+        self.show_models()
 
     @on(Input.Changed)
     def search(self, event):
         self.filter_models(event.value)
 
-    def selected(self):
-        index = self.query_one(OptionList).highlighted
-        return self.names[index] if index is not None and index < len(self.names) else None
+    @on(OptionList.OptionSelected, "#providers")
+    def focus_search(self):
+        self.query_one(Input).focus()
 
-    @on(OptionList.OptionHighlighted)
+    @on(OptionList.OptionHighlighted, "#providers")
+    def show_models(self):
+        index = self.providers.highlighted
+        provider = self.routes[index] if index is not None else ""
+        terms = self.query_one(Input).value.casefold().split()
+
+        def rank(name):
+            short = name.rsplit("/", 1)[-1].casefold()
+            return (short not in terms and name.casefold() not in terms, name != self.catalog.active, short)
+
+        self.names = sorted(self.groups.get(provider, []), key=rank)
+        self.models.set_options(model_labels(provider, self.names, self.catalog.active))
+        self.models.highlighted = 0
+        self.show_effort()
+
+    def selected(self):
+        index = self.models.highlighted
+        return self.names[index] if index is not None else None
+
+    @on(OptionList.OptionHighlighted, "#models")
     def show_effort(self):
         name = self.selected()
         value = "No matching models"
         if name:
             current = self.efforts.get(name, "default")
             levels = "   ".join(f"[{level}]" if level == current else level for level in self.catalog.models[name])
-            value = f"Effort   {levels}"
+            value = f"{name}\nEffort   {levels}"
         self.query_one("#effort", Static).update(value)
 
-    def action_move(self, offset):
-        options = self.query_one(OptionList)
-        if self.names:
-            options.highlighted = max(0, min(len(self.names) - 1, (options.highlighted or 0) + offset))
+    def action_move(self, column, offset):
+        options = self.query_one(f"#{column}", OptionList)
+        if options.highlighted is not None:
+            options.highlighted += offset
 
     def action_cycle_effort(self):
         name = self.selected()
@@ -72,7 +131,7 @@ class ModelPicker(ModalScreen[tuple[str, str] | None]):
             self.show_effort()
 
     @on(Input.Submitted)
-    @on(OptionList.OptionSelected)
+    @on(OptionList.OptionSelected, "#models")
     def apply_selection(self):
         name = self.selected()
         if name:
