@@ -38,4 +38,8 @@ ModelPicker OptionList { scrollbar-size-vertical: 1; }
 #effort { color: #b8b8b2; margin: 1 0; }
 .thinking CollapsibleTitle, .thinking .note { color: #92928d; }
 #commands { height: auto; max-height: 8; margin-bottom: 1; }
-#key-form { height: auto; }
+#key-form { padding-top: 1; }
+#key-form Input, #persist, #apply-key { margin-bottom: 1; }
+#key-form Input { background: #242424; padding: 0 1; }
+#key-form Input:focus { background: #343434; }
+#key-status { color: #e0a699; }

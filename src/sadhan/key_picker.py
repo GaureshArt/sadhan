@@ -2,9 +2,9 @@ import asyncio
 
 from textual import on
 from textual.app import ComposeResult
-from textual.containers import Vertical
+from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Checkbox, Input, OptionList, Static
+from textual.widgets import Button, Checkbox, Input, OptionList, Static
 
 from .credentials import Credential, ProviderKeys
 
@@ -24,6 +24,15 @@ class SecretInput(Input):
         self.delete_selection()
 
 
+class KeyringCheckbox(Checkbox):
+    BINDINGS = [("enter", "screen.apply_key", "Apply")]
+    BUTTON_INNER = " "
+
+    def watch_value(self):
+        self.BUTTON_INNER = "✓" if self.value else " "
+        super().watch_value()
+
+
 class KeyPicker(ModalScreen[Credential | None]):
     BINDINGS = [("escape", "cancel", "Cancel")]
 
@@ -38,12 +47,13 @@ class KeyPicker(ModalScreen[Credential | None]):
         yield Static(self.model, markup=False, classes="heading")
         yield Static(f"Credentials for {self.provider} · {self.keys.destination}", markup=False)
         yield OptionList(id="key-options", markup=False)
-        with Vertical(id="key-form"):
-            yield Input(placeholder="Key name, e.g. Work", id="key-name", max_length=48)
-            yield SecretInput(placeholder="Paste API key", password=True, id="api-key")
-            yield Checkbox("Save in desktop keyring", id="persist")
+        with VerticalScroll(id="key-form"):
+            yield Input(placeholder="Key name, e.g. Work", id="key-name", max_length=48, compact=True)
+            yield SecretInput(placeholder="Paste API key", password=True, id="api-key", compact=True)
+            yield KeyringCheckbox("Save in desktop keyring", id="persist", compact=True)
+            yield Button("Use for this session", id="apply-key", variant="primary", compact=True)
+            yield Static("Tab move   ·   Space toggle   ·   Enter apply   ·   Esc cancel", classes="hint")
             yield Static("Reusing a name replaces that key in the selected store.", classes="hint")
-            yield Static("Enter in the API key field to apply   ·   Esc to cancel", classes="hint")
         yield Static("", markup=False, id="key-status")
 
     async def on_mount(self):
@@ -51,7 +61,9 @@ class KeyPicker(ModalScreen[Credential | None]):
         self.choices, warning = await asyncio.to_thread(self.keys.choices)
         if warning:
             self.query_one("#key-status", Static).update(warning)
-            self.query_one(Checkbox).disabled = True
+            checkbox = self.query_one(Checkbox)
+            checkbox.disabled = True
+            checkbox.label = "Desktop keyring unavailable"
         options = self.query_one(OptionList)
         options.set_options([name if kind in ("default", "new") else f"{kind} · {name}" for kind, name in self.choices])
         options.highlighted = 0
@@ -76,9 +88,13 @@ class KeyPicker(ModalScreen[Credential | None]):
     def enter_key(self):
         self.query_one("#api-key").focus()
 
+    @on(Checkbox.Changed)
+    def update_storage(self, event):
+        self.query_one("#apply-key", Button).label = "Save and use key" if event.value else "Use for this session"
+
+    @on(Button.Pressed, "#apply-key")
     @on(Input.Submitted, "#api-key")
-    async def apply_key(self, event):
-        event.stop()
+    async def action_apply_key(self):
         name = self.query_one("#key-name", Input).value.strip()
         value = self.query_one("#api-key", Input).value.strip()
         try:
@@ -90,4 +106,5 @@ class KeyPicker(ModalScreen[Credential | None]):
         self.dismiss(credential)
 
     def action_cancel(self):
+        self.query_one("#api-key", Input).value = ""
         self.dismiss(None)

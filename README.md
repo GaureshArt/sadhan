@@ -127,8 +127,10 @@ Check the full ID below the list before selecting. For example, `gpt-4o` uses Op
 | --- | --- |
 | **Use provider default credentials** | Let LiteLLM use the provider’s configured authentication. For OpenRouter this commonly reads `OPENROUTER_API_KEY`. |
 | **Environment** | Select a configured environment variable by name. |
-| **Paste a new API key** | Enter the key in the masked field and give it a name such as `Work`. It overrides the environment key for subsequent requests. |
-| **Session / Saved** | Reuse a named key for the selected provider and endpoint. Session keys last until exit. Select **Save in desktop keyring** when entering a key to reuse it after restarting. |
+| **Paste a new API key** | Enter a name such as `Work`, press Enter, then paste into the masked field. Choose **Use for this session** to keep the key until exit. |
+| **Session / Saved** | Reuse a named key for the selected provider and endpoint. Reusing a name when adding a new key replaces the key in that store. |
+
+To keep a new key after restarting, check **Save in desktop keyring** and click **Save and use key**. From the API key field, press **Tab**, **Space**, then **Enter** to do the same with the keyboard. **Esc** cancels.
 
 If authentication fails, reopen `/models` and choose another key. The next model request checks access. Persistent key storage uses the Linux Secret Service desktop keyring. On a headless machine, use an environment variable or a session-only key.
 
