@@ -139,10 +139,11 @@ async def amain(
     max_tool_calls: int | None = None,
     timeout: float | None = None,
     max_cost: float | None = None,
+    max_output_tokens: int | None = None,
 ) -> int:
     config = Config(
         model=model, api_base=api_base, working_dir=workdir, context_window=context_window,
-        max_steps=max_steps, max_tool_calls=max_tool_calls, timeout=timeout, max_cost=max_cost,
+        max_steps=max_steps, max_tool_calls=max_tool_calls, timeout=timeout, max_cost=max_cost, max_output_tokens=max_output_tokens,
     )
     session_dir = workdir / ".sadhan" / "sessions"
 
@@ -190,6 +191,7 @@ async def amain(
         notify = tui.notice if tui else print
         notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages)")
     provider = LiteLLMProvider(config.model, config.api_base)
+    provider.max_output_tokens = config.max_output_tokens
     if model.startswith(("ollama/", "ollama_chat/")):
         await asyncio.to_thread(vision_supported, model, provider.api_base)
     if tui:
@@ -228,7 +230,8 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--resume")
     group.add_argument("--continue", action="store_true", dest="cont")
-    parser.add_argument("--context-window", type=int)
+    parser.add_argument("--context-window", type=int, help="override the context size used for compaction")
+    parser.add_argument("--max-output-tokens", type=int, help="maximum generated tokens per model request")
     parser.add_argument("--max-steps", "--max-iterations", type=int, default=100, help="iterations per prompt including retries (default: 100)")
     parser.add_argument("--max-tool-calls", type=int, help="maximum tool calls per prompt")
     parser.add_argument("--timeout", type=float, help="wall-clock seconds per agent run")
@@ -239,7 +242,7 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    for name in ("max_steps", "max_tool_calls", "timeout", "max_cost"):
+    for name in ("max_steps", "max_tool_calls", "timeout", "max_cost", "context_window", "max_output_tokens"):
         value = getattr(args, name)
         if value is not None and (value <= 0 or (isinstance(value, float) and not math.isfinite(value))):
             parser.error(f"--{name.replace('_', '-')} must be a positive finite number")
@@ -266,6 +269,7 @@ def main() -> int:
                 max_tool_calls=args.max_tool_calls,
                 timeout=args.timeout,
                 max_cost=args.max_cost,
+                max_output_tokens=args.max_output_tokens,
             )
         )
     except KeyboardInterrupt:

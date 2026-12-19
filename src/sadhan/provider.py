@@ -105,6 +105,8 @@ class Provider:
 class LiteLLMProvider(Provider):
     def __init__(self, model: str, api_base: str | None = None) -> None:
         self.max_cost: float | None = None
+        self.max_output_tokens: int | None = None
+        self.token_defaults: tuple[int | None, int | None] | None = None
         self.spent = 0.0
         self.model: str = model
         self.initial_model = model
@@ -242,6 +244,8 @@ class LiteLLMProvider(Provider):
         self.check_budget()
         wire = self._to_wire(messages=messages, system_prompt=system_prompt)
         kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True, "max_retries": 0}
+        if self.max_output_tokens is not None:
+            kwargs["max_tokens"] = self.max_output_tokens
         if self.max_cost is not None:
             kwargs["stream_options"] = {"include_usage": True}
         chunks = []
