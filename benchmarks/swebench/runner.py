@@ -145,6 +145,7 @@ async def generate(shell, config, prompt, log, base):
     bash_approval.register(host, interactive=False)
     host.before_tool(foreground_only)
     provider = LiteLLMProvider(config.model)
+    provider.max_output_tokens = config.max_output_tokens
     agent = BenchmarkAgent(
         shell=shell,
         base=base,
@@ -185,12 +186,18 @@ def main():
     parser.add_argument("--task-repo", type=Path, default=Path.home() / "benchmarks/SWE-bench/swe-bench-tasks")
     parser.add_argument("--output-dir", type=Path, help="new directory for this run")
     parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--context-window", type=int, help="Override the context size used for compaction")
+    parser.add_argument("--max-output-tokens", type=int, help="Maximum generated tokens per model request")
     parser.add_argument("--max-steps", type=int, default=50)
     parser.add_argument("--max-tool-calls", type=int, default=80)
     parser.add_argument("--timeout", type=float, default=900)
     parser.add_argument("--max-cost", type=float, default=0.05, help="USD threshold for further model calls (default $0.05)")
     parser.add_argument("--dry-run", action="store_true", help="check container, tools and patch extraction without model calls")
     args = parser.parse_args()
+    for name in ("context_window", "max_output_tokens"):
+        value = getattr(args, name)
+        if value is not None and value < 1:
+            parser.error(f"--{name.replace('_', '-')} must be positive")
     instance = args.instance_id
     if not re.fullmatch(r"[\w.-]+__[\w.-]+-\d+", instance):
         parser.error("Invalid instance ID")
@@ -205,7 +212,10 @@ def main():
         parser.error("Select an openrouter/ model for this runner")
     if not args.dry_run and not os.environ.get("OPENROUTER_API_KEY"):
         parser.error("Set OPENROUTER_API_KEY or use --dry-run")
-    config = Config(model=args.model, max_steps=args.max_steps, max_tool_calls=args.max_tool_calls, timeout=args.timeout, max_cost=args.max_cost)
+    config = Config(
+        model=args.model, max_steps=args.max_steps, max_tool_calls=args.max_tool_calls, timeout=args.timeout, max_cost=args.max_cost,
+        context_window=args.context_window, max_output_tokens=args.max_output_tokens,
+    )
     print(f"Preparing {instance} from {meta['image']}", flush=True)
     with checkout(meta["image"], base) as shell:
         config = config.model_copy(update={"working_dir": shell.working_dir})
