@@ -130,6 +130,10 @@ In plain mode, use `/models MODEL [EFFORT]`, `/sessions open ID`, or `/sessions 
 
 Open `/models` and search by provider, model, or both (for example, `openrouter deepseek`). Use **Shift+↑/↓** or click a provider to browse its models. Use **↑/↓** to highlight a model, **Tab** to change reasoning effort, and **Enter** to choose credentials. A dot marks the active model.
 
+Press **F2** on a highlighted model to set its context window for compaction and maximum output tokens per response. Press Enter after each field, then Enter in the picker to choose credentials. Leave fields blank for automatic context detection and the provider’s default response length. Sadhan does not truncate your prompt to match the context setting.
+
+For session defaults, use `--context-window` and `--max-output-tokens` at startup. Switching models restores those defaults unless you specify new values. In plain mode, `/models MODEL default auto 4096` keeps context detection automatic and requests up to 4,096 output tokens. Use `auto auto` to clear both overrides.
+
 Check the full ID below the list before selecting. For example, `gpt-4o` uses OpenAI and `openrouter/openai/gpt-4o` uses OpenRouter. Your account and endpoint determine which models you can call.
 
 | Credential choice | When to use it |

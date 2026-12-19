@@ -30,7 +30,7 @@ OptionList { height: 1fr; background: #101010; border: none; padding: 0; }
 OptionList:focus { border: none; }
 OptionList > .option-list--option-highlighted { background: #292929; color: #eeeeea; }
 #preview { height: auto; margin: 1 0; }
-ModelPicker, KeyPicker { background: #101010; padding: 1 3; }
+ModelPicker, KeyPicker, TokenSettings { background: #101010; padding: 1 3; }
 #model-search, #session-search { border: none; background: #242424; height: 1; padding: 0 1; margin-bottom: 1; }
 #provider-column { width: 34%; max-width: 32; margin-right: 1; }
 .column-title { color: #b8b8b2; text-style: bold; padding-left: 1; }

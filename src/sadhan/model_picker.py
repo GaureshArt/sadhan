@@ -9,6 +9,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 
 from .event import ModelsListed
+from .models import token_setting
 
 
 def provider_name(name):
@@ -26,8 +27,45 @@ def model_labels(provider, names, active):
         yield ("● " if name == active else "  ") + label
 
 
-class ModelPicker(ModalScreen[tuple[str, str] | None]):
+class TokenSettings(ModalScreen[tuple[str, str] | None]):
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, model, context, output):
+        super().__init__()
+        self.model = model
+        self.context = context
+        self.output = output
+
+    def compose(self) -> ComposeResult:
+        yield Static(self.model, classes="heading", markup=False)
+        yield Static("Context window for compaction")
+        yield Input(self.context, placeholder="Detect automatically", id="context-tokens")
+        yield Static("Maximum output tokens per response")
+        yield Input(self.output, placeholder="Provider default", id="output-tokens")
+        yield Static("Leave blank for automatic settings. Enter to continue, Esc to cancel.", id="token-hint")
+
+    @on(Input.Submitted, "#context-tokens")
+    def next_field(self):
+        self.query_one("#output-tokens").focus()
+
+    @on(Input.Submitted, "#output-tokens")
+    def apply_settings(self):
+        context, output = (field.value.strip() or "auto" for field in self.query(Input))
+        try:
+            token_setting(context)
+            token_setting(output)
+        except ValueError as exc:
+            self.query_one("#token-hint", Static).update(str(exc))
+            return
+        self.dismiss((context, output))
+
+    def action_cancel(self):
+        self.dismiss(None)
+
+
+class ModelPicker(ModalScreen[tuple[str, ...] | None]):
     BINDINGS = [
+        ("f2", "tokens", "Token settings"),
         Binding("tab", "cycle_effort", priority=True),
         Binding("down", "move('models', 1)", priority=True),
         Binding("up", "move('models', -1)", priority=True),
@@ -40,6 +78,10 @@ class ModelPicker(ModalScreen[tuple[str, str] | None]):
         super().__init__()
         self.catalog = catalog
         self.efforts = {catalog.active: catalog.effort}
+        self.settings = {}
+        self.defaults = tuple(str(value or "auto") for value in catalog.defaults)
+        if catalog.context_window or catalog.max_output_tokens or any(catalog.defaults):
+            self.settings[catalog.active] = (str(catalog.context_window or "auto"), str(catalog.max_output_tokens or "auto"))
         self.groups: dict[str, list[str]] = {}
         self.names: list[str] = []
         self.providers = OptionList(id="providers", markup=False)
@@ -55,7 +97,7 @@ class ModelPicker(ModalScreen[tuple[str, str] | None]):
                 yield Static("Model", classes="column-title")
                 yield self.models
         yield Static("", id="effort", markup=False)
-        yield Static("↑↓ model   Shift+↑↓ provider   Tab effort   Enter choose   Esc close", classes="hint")
+        yield Static("↑↓ model   Shift+↑↓ provider   Tab effort   F2 tokens   Enter choose   Esc close", classes="hint")
         yield Static(self.catalog.source, classes="hint", markup=False)
 
     def on_mount(self):
@@ -116,6 +158,9 @@ class ModelPicker(ModalScreen[tuple[str, str] | None]):
             current = self.efforts.get(name, "default")
             levels = "   ".join(f"[{level}]" if level == current else level for level in self.catalog.models[name])
             value = f"{name}\nEffort   {levels}"
+            if name in self.settings or any(self.catalog.defaults):
+                context, output = self.settings.get(name, self.defaults)
+                value += f"\nContext   {context}    Output   {output}"
         self.query_one("#effort", Static).update(value)
 
     def action_move(self, column, offset):
@@ -130,12 +175,25 @@ class ModelPicker(ModalScreen[tuple[str, str] | None]):
             self.efforts[name] = levels[(levels.index(self.efforts.get(name, "default")) + 1) % len(levels)]
             self.show_effort()
 
+    def action_tokens(self):
+        name = self.selected()
+        if not name:
+            return
+        context, output = self.settings.get(name, self.defaults)
+
+        def update(settings):
+            if settings:
+                self.settings[name] = settings
+                self.show_effort()
+
+        self.app.push_screen(TokenSettings(name, context.removeprefix("auto"), output.removeprefix("auto")), update)
+
     @on(Input.Submitted)
     @on(OptionList.OptionSelected, "#models")
     def apply_selection(self):
         name = self.selected()
         if name:
-            self.dismiss((name, self.efforts.get(name, "default")))
+            self.dismiss((name, self.efforts.get(name, "default"), *self.settings.get(name, ())))
 
     def action_close(self):
         self.dismiss(None)

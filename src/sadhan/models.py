@@ -70,19 +70,37 @@ def discover_models(active, api_base):
     return dict(sorted(catalog.items())), source
 
 
+def token_setting(value):
+    if value == "auto":
+        return None
+    if not value.isascii() or not value.isdecimal() or int(value) <= 0:
+        raise ValueError("Use a positive token count or auto.")
+    return int(value)
+
+
 async def models_command(agent, request):
     provider = agent.provider
+    if provider.token_defaults is None:
+        provider.token_defaults = (agent.config.context_window, agent.config.max_output_tokens)
     if provider.catalog is None:
         provider.catalog = await asyncio.to_thread(discover_models, provider.model, provider.api_base)
     models, source = provider.catalog
     if not request:
-        agent.bus.emit(ModelsListed(models=models, active=provider.model, effort=provider.effort, source=source))
+        agent.bus.emit(ModelsListed(
+            models=models, active=provider.model, effort=provider.effort, source=source,
+            context_window=agent.config.context_window, max_output_tokens=agent.config.max_output_tokens, defaults=provider.token_defaults,
+        ))
         return
     parts = request.split()
     name = parts[0]
-    effort = parts[1] if len(parts) == 2 else DEFAULT
-    if len(parts) > 2 or name not in models or effort not in models[name]:
+    effort = parts[1] if len(parts) >= 2 else DEFAULT
+    if len(parts) not in (1, 2, 4) or name not in models or effort not in models[name]:
         raise ValueError("Use /models to choose a listed model and effort.")
+    settings = {}
+    if len(parts) == 4:
+        settings = {"context_window": token_setting(parts[2]), "max_output_tokens": token_setting(parts[3])}
+    elif name != provider.model:
+        settings = {"context_window": provider.token_defaults[0], "max_output_tokens": provider.token_defaults[1]}
     route = model_provider(name)
     base = provider.initial_base
     if base and route != model_provider(provider.initial_model):
@@ -93,7 +111,7 @@ async def models_command(agent, request):
         if selection is None:
             return
         key = selection.key
-    config = agent.config.model_copy(update={"model": name, "api_base": base})
+    config = agent.config.model_copy(update={"model": name, "api_base": base, **settings})
     if route in {"ollama", "ollama_chat"}:
         await asyncio.to_thread(vision_supported, name, base)
     agent.compactor = await asyncio.to_thread(Compactor, provider, config, agent.bus)
@@ -102,4 +120,5 @@ async def models_command(agent, request):
     provider.api_base = base
     provider.model = name
     provider.effort = effort
+    provider.max_output_tokens = config.max_output_tokens
     agent.bus.emit(ModelChanged(model=name, effort=effort))

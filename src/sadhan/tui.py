@@ -574,8 +574,7 @@ class TerminalUI(App):
 
     def select_model(self, selection):
         if selection:
-            name, effort = selection
-            self.run_selection(f"/models {name} {effort}")
+            self.run_selection("/models " + " ".join(selection))
 
     def run_selection(self, command):
         if command:

@@ -95,6 +95,9 @@ class ModelsListed(Event):
     active: str
     effort: str
     source: str
+    context_window: int | None = None
+    max_output_tokens: int | None = None
+    defaults: tuple[int | None, int | None] = (None, None)
 
 
 class ModelChanged(Event):
