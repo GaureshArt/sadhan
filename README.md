@@ -4,7 +4,7 @@ Sadhan is a terminal coding agent for Linux. Point it at a project, give it a ta
 
 **Status:** Alpha · **Runtime:** Python 3.12+ · **License:** MIT
 
-[Quick start](#quick-start) · [Steering](#steer-a-running-task) · [Commands](#commands) · [Models and keys](#models-and-keys) · [Architecture](#architecture) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Images](#use-images) · [Steering](#steer-a-running-task) · [Commands](#commands) · [Models and keys](#models-and-keys) · [Architecture](#architecture) · [Contributing](CONTRIBUTING.md)
 
 ## Quick start
 
@@ -29,6 +29,17 @@ To work on another repository, run `sadhan --cwd /path/to/project`. To make the 
 In the terminal UI, **Enter** sends the prompt. **Ctrl+J** inserts a new line. **Shift+Enter** also works in terminals that report it separately from Enter.
 
 Use your terminal's paste shortcut (often Ctrl+Shift+V on Linux). With bracketed paste, Sadhan inserts the entire block at the cursor or replaces the selection, keeping indentation and line breaks. Review it before pressing Enter. The editor grows to eight visible lines, then scrolls. These controls also work while steering.
+
+### Use images
+
+Choose a vision model with `/models`. Copy a screenshot and press **Ctrl+V** in the terminal UI. A purple label such as `[clipboard-1.png]` appears above the editor. **Ctrl+G** removes the last attachment. Add a question and press Enter to send. You can also attach images while steering.
+
+Clipboard images require `wl-paste` from `wl-clipboard` on Wayland or `xclip` on X11. Use your terminal's normal paste shortcut for text. If the terminal intercepts Ctrl+V, save the image in the project and type **“Explain the layout issue in @screen.png”**. Project image mentions also work in plain mode and one-shot prompts. They use the file approval hooks and are disabled by `--no-files`.
+
+- Attach up to four PNG, JPEG, WebP or GIF images per prompt, each up to 8 MiB and 16 megapixels. Sadhan sends the first frame as PNG, removes embedded metadata and limits the longest edge to 2,048 pixels. The resulting PNG must also fit within 8 MiB.
+- Sadhan checks LiteLLM's vision flag or the selected Ollama model's capabilities. If image support is absent or unknown, Sadhan skips the images, displays a notice and sends any remaining text. An image-only prompt then makes no model request.
+- When a chat model returns an image, Sadhan displays a colored terminal preview for embedded images or a link for HTTPS results. It doesn't fetch remote images automatically.
+- **Privacy.** Sent images and generated images or links are stored in the project's session transcript. Resuming the conversation can send earlier input images to the selected vision model. Check screenshots for secrets before submitting.
 
 ### Recall a prompt
 
