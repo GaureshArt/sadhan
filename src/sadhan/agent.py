@@ -4,7 +4,8 @@ from collections import deque
 from litellm.exceptions import APIConnectionError, AuthenticationError, ContextWindowExceededError, Timeout
 
 from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
-from .mentions import file_context
+from .images import MAX_IMAGES, ImageBlock
+from .mentions import file_context, filter_images, image_paths
 from .messages import Message, TextBlock, ToolResultBlock
 from .progress import RunProgress
 from .state import State
@@ -45,19 +46,26 @@ class Agent:
         self.hooks = hooks
         self._is_step_tool_failed = False
         self.compactor = compactor
-        self._steering: deque[str] | None = None
+        self._steering: deque[Message] | None = None
 
-    def steer(self, query: str) -> None:
+    def steer(self, query: str, *, images: tuple[ImageBlock, ...] = ()) -> bool:
         """Queue input synchronously on the running agent's event loop."""
         if self._steering is None or self.state.status != "running":
             raise ValueError("No active run. Submit again when ready.")
         if "\n" not in query:
             query = query.strip()
-        if not query.strip() or query.lstrip().startswith("/"):
+        if (not query.strip() and not images) or query.lstrip().startswith(("/", "!")):
             raise ValueError("Enter a message. Commands and skills are available after the run.")
-        if len(self._steering) >= MAX_PENDING or sum(map(len, self._steering)) + len(query) > MAX_PENDING_CHARS:
+        query, images = filter_images(self, query, images)
+        if not query and not images:
+            return False
+        if len(self._steering) >= MAX_PENDING or sum(len(m.text) for m in self._steering) + len(query) > MAX_PENDING_CHARS:
             raise ValueError(f"Queue limit reached ({MAX_PENDING} messages or {MAX_PENDING_CHARS:,} characters).")
-        self._steering.append(query)
+        queued_images = sum(len(m.images) + len(image_paths(m.text)) for m in self._steering)
+        if len(images) + len(image_paths(query)) + queued_images > MAX_IMAGES:
+            raise ValueError("Too many queued images. Wait for the current batch.")
+        self._steering.append(Message.user(query, images))
+        return True
 
     def _commit(self, message: Message, original_prompt: str | None = None, *, steering: bool = False):
         if original_prompt is not None and original_prompt != message.text:
@@ -71,12 +79,13 @@ class Agent:
         prepared = []
         while True:
             while len(prepared) < len(self._steering):
-                query = self._steering[len(prepared)]
+                pending = self._steering[len(prepared)]
+                images = pending.images
                 try:
-                    context = await file_context(self, query)
+                    context = await file_context(self, pending.text, images=images)
                 except Exception as exc:
                     raise ValueError(f"File mention: {exc}") from exc
-                prepared.append(Message.user(query + context))
+                prepared.append(Message.user(pending.text + context, tuple(images)))
             if self.compactor:
                 messages = self.state.messages
                 fresh = await self.compactor.maybe_compact([*messages, *prepared] if prepared else messages, self.tools.schemas())
@@ -91,7 +100,7 @@ class Agent:
                 self.provider.check_budget()
             self._progress.rounds = 0
             for message in prepared:
-                self._commit(message, self._steering.popleft(), steering=True)
+                self._commit(message, self._steering.popleft().text, steering=True)
 
     async def _step(self):
         await self._prepare_step()
@@ -198,7 +207,7 @@ class Agent:
             results.append(result)
             self.bus.emit(ToolFinished(call=call, result=result))
 
-    async def run(self, user_query: str, *, original_prompt: str | None = None):
+    async def run(self, user_query: str, *, original_prompt: str | None = None, images: tuple[ImageBlock, ...] = ()):
         if self._steering is not None:
             raise RuntimeError("An agent run is already active.")
         self.state.status = "running"
@@ -214,7 +223,7 @@ class Agent:
         timeout = getattr(self.config, "timeout", None)
         self._steering = deque()
         try:
-            self._commit(Message.user(user_query), original_prompt)
+            self._commit(Message.user(user_query, images), original_prompt)
             async with asyncio.timeout(timeout):
                 return await self._run_steps()
         except TimeoutError:

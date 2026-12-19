@@ -11,11 +11,11 @@ from .compaction import Compactor
 from .config import Config
 from .event import ErrorOccurred, EventBus, ProjectPluginsSkipped, ReasoningDelta, SkillInvoked, SkillsListed
 from .hooks.bash_approval import register as register_bash_approval
-from .mentions import file_context
+from .mentions import file_context, filter_images
 from .messages import Message
 from .models import models_command
 from .plugins import PluginHost, load_plugins
-from .provider import LiteLLMProvider
+from .provider import LiteLLMProvider, vision_supported
 from .sessions import SessionRecorder, latest_session_name, load_messages, sessions_command, validate_id
 from .skills import list_skills, load_skill
 from .terminal import plain
@@ -28,12 +28,20 @@ MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"
 PROMPT = "sadhan> "
 
 
-async def run_prompt(agent: Agent, query: str) -> int:
+async def run_prompt(agent: Agent, query: str, *, images=()) -> int:
+    is_command = query.startswith("/")
     if query.startswith("!"):
         agent.bus.emit(ErrorOccurred(error="Use ! commands in an interactive terminal."))
         return 1
+    try:
+        query, images = filter_images(agent, query, images)
+    except ValueError as exc:
+        agent.bus.emit(ErrorOccurred(error=str(exc)))
+        return 1
+    if not query.strip() and not images:
+        return 1
     user_query = query
-    if query.startswith("/"):
+    if is_command:
         parts = query.split(maxsplit=1)
         name = parts[0][1:]
         request = parts[1] if len(parts) == 2 else ""
@@ -75,12 +83,15 @@ async def run_prompt(agent: Agent, query: str) -> int:
             query += f"\n\nUser request:\n{request}"
 
     try:
-        query += await file_context(agent, user_query)
+        attachments = list(images)
+        query += await file_context(agent, user_query, images=attachments)
     except Exception as exc:
         agent.bus.emit(ErrorOccurred(error=f"File mention: {exc}"))
         return 1
 
-    if query == user_query:
+    if attachments:
+        reply = await agent.run(query, original_prompt=user_query, images=tuple(attachments))
+    elif query == user_query:
         reply = await agent.run(query)
     else:
         reply = await agent.run(query, original_prompt=user_query)
@@ -179,6 +190,8 @@ async def amain(
         notify = tui.notice if tui else print
         notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages)")
     provider = LiteLLMProvider(config.model, config.api_base)
+    if model.startswith(("ollama/", "ollama_chat/")):
+        await asyncio.to_thread(vision_supported, model, provider.api_base)
     if tui:
         provider.on_reasoning = lambda delta: bus.emit(ReasoningDelta(delta=delta))
     elif prompt is None and sys.stdin.isatty() and sys.stdout.isatty():

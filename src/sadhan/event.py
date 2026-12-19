@@ -41,6 +41,11 @@ class ErrorOccurred(Event):
     error: str = Field(..., min_length=1)
 
 
+class ImagesSkipped(Event):
+    type: Literal["images_skipped"] = "images_skipped"
+    reason: str = "Image input isn't supported or confirmed for this model. Images skipped. Use /models to switch."
+
+
 class ProjectPluginsSkipped(Event):
     type: Literal["project_plugins_skipped"] = "project_plugins_skipped"
 

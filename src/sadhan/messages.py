@@ -2,6 +2,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from .images import ImageBlock
+
 
 class TextBlock(BaseModel):
     type: Literal["text"] = "text"
@@ -22,7 +24,7 @@ class ToolResultBlock(BaseModel):
     is_error: bool = False
 
 
-Block = Annotated[TextBlock | ToolResultBlock | ToolUseBlock, Field(discriminator="type")]
+Block = Annotated[TextBlock | ImageBlock | ToolResultBlock | ToolUseBlock, Field(discriminator="type")]
 
 
 class Message(BaseModel):
@@ -34,8 +36,12 @@ class Message(BaseModel):
     response_error: str | None = Field(default=None, exclude=True)
 
     @classmethod
-    def user(cls, text: str) -> "Message":
-        return cls(role="user", content=[TextBlock(text=text)])
+    def user(cls, text: str, images: tuple[ImageBlock, ...] = ()) -> "Message":
+        return cls(role="user", content=[TextBlock(text=text), *images])
+
+    @property
+    def images(self) -> list[ImageBlock]:
+        return [b for b in self.content if isinstance(b, ImageBlock)]
 
     @property
     def text(self) -> str:

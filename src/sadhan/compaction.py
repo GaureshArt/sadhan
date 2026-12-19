@@ -10,6 +10,7 @@ from litellm.exceptions import AuthenticationError
 
 from .config import Config
 from .event import ContextCompacted, EventBus, GaugeReported
+from .images import ImageBlock
 from .messages import Message, TextBlock, ToolResultBlock, ToolUseBlock
 from .provider import CostLimitError
 
@@ -90,7 +91,7 @@ def resolve_context_window(config: Config) -> int | None:
 
 def cost(message: Message) -> int:
     """Rough token guess; only used to pick the split point."""
-    return max(1, len(message.model_dump_json()) // 4)
+    return max(1, sum(1024 if isinstance(block, ImageBlock) else len(block.model_dump_json()) // 4 for block in message.content))
 
 
 def choose_cut(messages: list[Message], keep_tokens: int) -> int | None:
@@ -113,6 +114,8 @@ def render(messages: list[Message]) -> str:
         for b in m.content:
             if isinstance(b, TextBlock):
                 lines.append(f"{m.role}: {clip(b.text)}")
+            elif isinstance(b, ImageBlock):
+                lines.append(f"{m.role} image: {b.name}")
             elif isinstance(b, ToolUseBlock):
                 lines.append(f"tool call: {b.name} {clip(json.dumps(b.input))}")
             elif isinstance(b, ToolResultBlock):

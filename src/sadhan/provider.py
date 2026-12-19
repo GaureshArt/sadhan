@@ -1,16 +1,20 @@
 import json
 import math
+import os
 import re
 from collections.abc import Callable
 from contextlib import aclosing, contextmanager
+from functools import lru_cache
 from logging import getLogger
 from typing import Any
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import litellm
 from litellm import acompletion, stream_chunk_builder, token_counter
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 
+from .images import MAX_IMAGES, ImageBlock
 from .messages import Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
 
 litellm.suppress_debug_info = True
@@ -21,6 +25,48 @@ logger = getLogger(__name__)
 TextCallback = Callable[[str], None]
 
 
+@lru_cache(maxsize=128)
+def vision_supported(model: str, api_base: str | None = None) -> bool:
+    try:
+        route, _, name = model.partition("/")
+        if route in {"ollama", "ollama_chat"}:
+            base = api_base or os.getenv("OLLAMA_API_BASE") or "http://localhost:11434"
+            if not base.startswith(("http://", "https://")):
+                return False
+            request = Request(base.rstrip("/") + "/api/show", json.dumps({"model": name}).encode(), {"Content-Type": "application/json"})
+            with urlopen(request, timeout=3) as response:
+                capabilities = json.loads(response.read(2_000_000)).get("capabilities")
+            return isinstance(capabilities, list) and "vision" in capabilities
+        return litellm.supports_vision(model=model) is True
+    except Exception:
+        return False
+
+
+def response_blocks(msg) -> list[Block]:
+    blocks: list[Block] = []
+    content = getattr(msg, "content", None)
+    if isinstance(content, str) and content:
+        blocks.append(TextBlock(text=content))
+    images = list(getattr(msg, "images", None) or [])
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
+                blocks.append(TextBlock(text=part["text"]))
+            elif isinstance(part, dict) and part.get("type") in ("image", "image_url", "output_image"):
+                images.append(part)
+    for i, item in enumerate(images[:MAX_IMAGES], 1):
+        if hasattr(item, "model_dump"):
+            item = item.model_dump()
+        url = item.get("image_url", item) if isinstance(item, dict) else item
+        if isinstance(url, dict):
+            url = url.get("url")
+        try:
+            blocks.append(ImageBlock(name=f"Generated image {i}", url=url))
+        except ValidationError:
+            blocks.append(TextBlock(text="[Unsupported image output omitted]"))
+    return blocks
+
+
 @contextmanager
 def redact_key_errors(key):
     try:
@@ -28,6 +74,8 @@ def redact_key_errors(key):
     except litellm.AuthenticationError:
         raise  # The agent reports authentication failures without their details.
     except Exception as exc:
+        if "data:image/" in str(exc):
+            raise RuntimeError("The provider could not process the image. Check the model and image size.") from None
         if key and key.get_secret_value() in str(exc):
             raise RuntimeError("The provider rejected the request. Check the model and credentials in /models.") from None
         raise
@@ -68,8 +116,12 @@ class LiteLLMProvider(Provider):
         self.on_reasoning: TextCallback | None = None
         self.api_base: str | None = api_base or None
 
+    @property
+    def supports_vision(self) -> bool:
+        return vision_supported(self.model, self.api_base)
+
     def _assistant_to_wire(self, message: Message) -> dict:
-        wire: dict = {"role": "assistant", "content": message.text}
+        wire: dict = {"role": "assistant", "content": message.text or ("[Generated image]" if message.images else "")}
         if message.tool_uses:
             wire["tool_calls"] = [
                 {
@@ -86,7 +138,12 @@ class LiteLLMProvider(Provider):
         for block in message.content:
             if isinstance(block, ToolResultBlock):
                 wire.append({"role": "tool", "tool_call_id": block.tool_use_id, "content": block.content})
-        if message.text:
+        images = [b for b in message.images if b.url.startswith("data:")]
+        if images and self.supports_vision:
+            parts = [{"type": "text", "text": message.text}] if message.text else []
+            parts.extend({"type": "image_url", "image_url": {"url": b.url}} for b in images)
+            wire.append({"role": "user", "content": parts})
+        elif message.text:
             wire.append({"role": "user", "content": message.text})
 
         return wire
@@ -106,19 +163,18 @@ class LiteLLMProvider(Provider):
         choice = response.choices[0]
         msg = choice.message
         reason = getattr(choice, "finish_reason", None)
+        blocks = response_blocks(msg)
+        calls = getattr(msg, "tool_calls", None) or []
         error = None
         if reason == "length":
             error = "The previous response was truncated."
-        elif not msg.tool_calls:
-            text = (msg.content or "").strip()
+        elif not calls:
+            text = "".join(b.text for b in blocks if isinstance(b, TextBlock)).strip()
             if reason == "tool_calls" or re.match(r"<(?:[｜|]DSML[｜|]\s*(?:calls|invoke)|tool_call)\b", text):
                 error = "The previous tool invocation was not a structured call."
-            elif not text:
+            elif not text and not any(isinstance(b, ImageBlock) for b in blocks):
                 error = "The previous response was empty."
-        blocks: list[Block] = []
-        if msg.content:
-            blocks.append(TextBlock(text=msg.content))
-        for call in msg.tool_calls or []:
+        for call in calls:
             function = getattr(call, "function", None)
             name = getattr(function, "name", None)
             arguments = self._parse_arguments(getattr(function, "arguments", None))
@@ -227,7 +283,11 @@ class LiteLLMProvider(Provider):
         except Exception:
             count = 0
         if wire and count <= 0:
+            for item in wire:
+                if isinstance(item["content"], list):
+                    count += sum(1024 for part in item["content"] if part["type"] == "image_url")
+                    item["content"] = [part for part in item["content"] if part["type"] == "text"]
             payload = json.dumps(wire, ensure_ascii=False, separators=(",", ":"))
-            count = (len(payload) + 3) // 4
+            count += (len(payload) + 3) // 4
         count += len(json.dumps(tools or [])) // 4
         return count

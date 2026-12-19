@@ -8,6 +8,7 @@ import litellm
 
 from .compaction import Compactor
 from .event import ModelChanged, ModelsListed
+from .provider import vision_supported
 
 DEFAULT = "default"
 LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -93,6 +94,8 @@ async def models_command(agent, request):
             return
         key = selection.key
     config = agent.config.model_copy(update={"model": name, "api_base": base})
+    if route in {"ollama", "ollama_chat"}:
+        await asyncio.to_thread(vision_supported, name, base)
     agent.compactor = await asyncio.to_thread(Compactor, provider, config, agent.bus)
     agent.config = config
     provider.api_key = key

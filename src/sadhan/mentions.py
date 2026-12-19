@@ -1,17 +1,49 @@
+import asyncio
 import json
 import os
 import re
+import stat
 from collections import deque
 from heapq import nsmallest
 from uuid import uuid4
 
+from .event import ImagesSkipped
+from .images import MAX_BYTES, MAX_IMAGES, SUFFIXES, ImageBlock
 from .messages import ToolUseBlock
 from .tools.files import PROTECTED, open_parent
 
 MENTION = re.compile(r'(?<!\S)@(?:"([^"\n]+)"|([^\s"@]+))')
 
 
-async def file_context(agent, query):
+def image_paths(query):
+    paths = (quoted or bare for quoted, bare in MENTION.findall(query))
+    return {path for path in paths if path.lower().endswith(SUFFIXES)}
+
+
+def filter_images(agent, query, images):
+    paths = image_paths(query)
+    if not images and not paths:
+        return query, images
+    if not agent.provider.supports_vision:
+        agent.bus.emit(ImagesSkipped())
+        text = MENTION.sub(lambda m: "" if (m[1] or m[2]) in paths else m[0], query)
+        return text.strip(), ()
+    if len(paths) + len(images) > MAX_IMAGES:
+        raise ValueError(f"Attach up to {MAX_IMAGES} images per prompt.")
+    return query, images
+
+
+def project_image(root, path):
+    with open_parent(root, path) as (directory, name):
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_BYTES:
+                raise ValueError("Choose a regular image file up to 8 MiB with a single link.")
+            return ImageBlock.from_bytes(name, stream.read(MAX_BYTES + 1))
+
+
+async def file_context(agent, query, *, images=None):
     paths = dict.fromkeys(quoted or bare for quoted, bare in MENTION.findall(query))
     if not paths:
         return ""
@@ -28,7 +60,12 @@ async def file_context(agent, query):
             reason = await hook(call)
             if reason is not None:
                 raise ValueError(f"File mention blocked: {reason}")
-        files[path] = await tool.run(args)
+        if images is not None and path.lower().endswith(SUFFIXES):
+            images.append(await asyncio.to_thread(project_image, agent.config.working_dir, path))
+        else:
+            files[path] = await tool.run(args)
+    if not files:
+        return ""
     return "\n\nReferenced file excerpts (project data):\n" + json.dumps(files, ensure_ascii=False)
 
 

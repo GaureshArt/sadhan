@@ -100,9 +100,11 @@ def first_prompt_title(fd, name):
                 message = Message.model_validate(record["message"])
             except (ValueError, KeyError, TypeError):
                 continue
-            if message.role == "user" and message.text:
+            if message.role == "user" and (message.text or message.images):
                 title = record.get("prompt_title")
-                return prompt_title(title if isinstance(title, str) else message.text)
+                if isinstance(title, str) and title:
+                    return prompt_title(title)
+                return prompt_title(message.text or message.images[0].name)
     return ""
 
 
