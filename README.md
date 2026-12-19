@@ -32,7 +32,7 @@ Use your terminal's paste shortcut (often Ctrl+Shift+V on Linux). With bracketed
 
 ### Use images
 
-Choose a vision model with `/models`. Copy a screenshot and press **Ctrl+V** in the terminal UI. A purple label such as `[clipboard-1.png]` appears above the editor. **Ctrl+G** removes the last attachment. Add a question and press Enter to send. You can also attach images while steering.
+Choose a vision model with `/models`. Copy a screenshot and press **Ctrl+V** in the terminal UI. Click a purple label such as `[clipboard-1.png ×]` to remove that image, or press **Backspace** at the start of the prompt to remove the last attachment. Add a question and press Enter to send. You can also attach images while steering.
 
 Clipboard images require `wl-paste` from `wl-clipboard` on Wayland or `xclip` on X11. Use your terminal's normal paste shortcut for text. If the terminal intercepts Ctrl+V, save the image in the project and type **“Explain the layout issue in @screen.png”**. Project image mentions also work in plain mode and one-shot prompts. They use the file approval hooks and are disabled by `--no-files`.
 

@@ -3,6 +3,7 @@ import re
 from collections import deque
 from difflib import unified_diff
 from functools import partial
+from itertools import count
 from pathlib import Path
 
 from rich.markup import escape
@@ -251,6 +252,7 @@ class TerminalUI(App):
         self.steer = None
         self.pending: list[str] = []
         self.attachments: list[ImageBlock] = []
+        self.image_numbers = count(1)
         self.pending_images: list[tuple[ImageBlock, ...]] = []
         self.prompts: deque[str] = deque(maxlen=100)
         self.history_offset = 0
@@ -353,8 +355,18 @@ class TerminalUI(App):
 
     def show_attachments(self):
         self.image_bar.display = bool(self.attachments)
-        labels = "  ".join(f"[{image.name}]" for image in self.attachments)
-        self.image_bar.update(f"{labels}  ·  Ctrl+G remove last")
+        labels = Text()
+        for index, image in enumerate(self.attachments):
+            labels.append(Text(f"[{image.name} ×]").on(click=f"app.remove_image({index})"))
+            labels.append("  ")
+        labels.append("Backspace at start removes last", style="dim")
+        self.image_bar.update(labels)
+
+    def action_remove_image(self, index):
+        if 0 <= index < len(self.attachments):
+            self.attachments.pop(index)
+            self.show_attachments()
+            self.input_box.focus()
 
     @on(Prompt.PasteImage)
     async def paste_image(self, event):
@@ -374,7 +386,7 @@ class TerminalUI(App):
             if not self.provider.supports_vision:
                 self.notice(ImagesSkipped().reason)
                 return
-            name = f"clipboard-{len(self.attachments) + 1}.png"
+            name = f"clipboard-{next(self.image_numbers)}.png"
             image = await asyncio.to_thread(ImageBlock.from_bytes, name, data)
         except (OSError, ValueError, TimeoutError):
             self.notice("Cannot paste image. Use PNG, JPEG, WebP or GIF up to 8 MiB and 16 megapixels.")
@@ -663,9 +675,11 @@ class TerminalUI(App):
     def on_key(self, event: events.Key):
         if self.focused is not self.input_box:
             return
-        if event.key == "ctrl+g" and self.attachments:
-            self.attachments.pop()
-            self.show_attachments()
+        if (
+            event.key == "backspace" and self.attachments
+            and self.input_box.cursor_location == (0, 0) and self.input_box.selection.is_empty
+        ):
+            self.action_remove_image(len(self.attachments) - 1)
         elif not (self.command_list.display or self.file_query):
             if event.key not in ("up", "down"):
                 return
@@ -710,7 +724,7 @@ class TerminalUI(App):
         if not query and not images:
             return
         if images and query.startswith(("!", "/")):
-            self.notice("Remove attached images with Ctrl+G before running a command.")
+            self.notice("Click each image or press Backspace at the start of the prompt to remove images before running a command.")
             return
         if "\n" in event.value and not query.startswith(("/", "!")):
             query = event.value
