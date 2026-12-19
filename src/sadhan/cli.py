@@ -2,12 +2,16 @@ import sys
 import warnings
 from getpass import GetPassWarning, getpass
 
+from rich.console import Console
+
 from .credentials import ProviderKeys
 from .event import (
     ContextCompacted,
     ErrorOccurred,
     Event,
     GaugeReported,
+    ImagesSkipped,
+    MessageCommitted,
     ModelChanged,
     ModelsListed,
     ProjectPluginsSkipped,
@@ -24,6 +28,7 @@ from .event import (
     ToolFinished,
     ToolStarted,
 )
+from .images import preview
 from .terminal import plain
 
 
@@ -46,6 +51,12 @@ class CliRenderer:
                 print(plain(f"Tool failed: {event.result.content}"))
             else:
                 print(plain(f"Tool Result: {event.result.content}"))
+        elif isinstance(event, ImagesSkipped):
+            print(event.reason)
+        elif isinstance(event, MessageCommitted) and event.message.role == "assistant" and event.message.images:
+            console = Console()
+            for image in event.message.images:
+                console.print(preview(image, min(64, console.width)))
         elif isinstance(event, StepStarted):
             print(f"Step {event.step} started.")
         elif isinstance(event, RunFinished):

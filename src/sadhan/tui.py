@@ -12,13 +12,14 @@ from textual.app import App, ComposeResult
 from textual.containers import Container, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
-from textual.widgets import Collapsible, OptionList, Static, TextArea
+from textual.widgets import Collapsible, Link, OptionList, Static, TextArea
 
 from .agent import STEERING_SKIP
 from .event import (
     ContextCompacted,
     ErrorOccurred,
     GaugeReported,
+    ImagesSkipped,
     MessageCommitted,
     ModelChanged,
     ModelsListed,
@@ -36,8 +37,9 @@ from .event import (
     ToolFinished,
     ToolStarted,
 )
+from .images import IMAGE_COLOR, MAX_IMAGES, SUFFIXES, ImageBlock, clipboard_image, data_bytes, preview
 from .key_picker import KeyPicker
-from .mentions import PARTIAL_MENTION, format_mention, matching_paths
+from .mentions import MENTION, PARTIAL_MENTION, format_mention, matching_paths
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
 from .session_picker import SessionPicker
@@ -185,6 +187,18 @@ class Prompt(TextArea):
             super().__init__()
             self.value = value
 
+    class PasteImage(Message):
+        def __init__(self, url=None):
+            super().__init__()
+            self.url = url
+
+    def get_line(self, line_index):
+        line = super().get_line(line_index)
+        for match in MENTION.finditer(line.plain):
+            if (match[1] or match[2]).lower().endswith(SUFFIXES):
+                line.stylize(IMAGE_COLOR, *match.span())
+        return line
+
     @property
     def value(self):
         return self.text
@@ -201,6 +215,8 @@ class Prompt(TextArea):
     def on_key(self, event: events.Key):
         if event.key == "enter":
             self.post_message(self.Submitted(self.text))
+        elif event.key == "ctrl+v":
+            self.post_message(self.PasteImage())
         elif event.key in ("shift+enter", "ctrl+j"):
             self.replace("\n", *self.selection, maintain_selection_offset=False)
         elif event.key == "ctrl+d":
@@ -212,6 +228,10 @@ class Prompt(TextArea):
 
     def on_paste(self, event: events.Paste):
         event.stop()
+        if event.text.strip().startswith("data:image/"):
+            event.prevent_default()
+            self.post_message(self.PasteImage(event.text.strip()))
+            return
         event.text = plain(event.text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
@@ -230,6 +250,8 @@ class TerminalUI(App):
         self.running_bash = False
         self.steer = None
         self.pending: list[str] = []
+        self.attachments: list[ImageBlock] = []
+        self.pending_images: list[tuple[ImageBlock, ...]] = []
         self.prompts: deque[str] = deque(maxlen=100)
         self.history_offset = 0
         self.draft = ""
@@ -248,6 +270,7 @@ class TerminalUI(App):
         self.reasoning_text = ""
 
     async def interact(self, agent, run_prompt):
+        self.provider = agent.provider
         agent.provider.choose_key = self.choose_key
         self.session_keys = {}
         self.submit_prompt = partial(run_prompt, agent)
@@ -289,6 +312,9 @@ class TerminalUI(App):
             self.command_list = OptionList(id="commands", markup=False)
             self.command_list.display = False
             yield self.command_list
+            self.image_bar = Static("", markup=False, id="images")
+            self.image_bar.display = False
+            yield self.image_bar
             yield self.input_box
             yield self.footer_info
 
@@ -325,6 +351,45 @@ class TerminalUI(App):
         else:
             self.notices.append(text)
 
+    def show_attachments(self):
+        self.image_bar.display = bool(self.attachments)
+        labels = "  ".join(f"[{image.name}]" for image in self.attachments)
+        self.image_bar.update(f"{labels}  ·  Ctrl+G remove last")
+
+    @on(Prompt.PasteImage)
+    async def paste_image(self, event):
+        if self.screen is not self.home_screen or self.focused is not self.input_box:
+            return
+        if len(self.attachments) >= MAX_IMAGES:
+            self.notice(f"Attach up to {MAX_IMAGES} images per prompt.")
+            return
+        try:
+            data = data_bytes(event.url) if event.url else await clipboard_image()
+            if data is None:
+                if self.clipboard:
+                    self.input_box.action_paste()
+                else:
+                    self.notice("No clipboard image found. Use wl-paste on Wayland, xclip on X11 or @path.")
+                return
+            if not self.provider.supports_vision:
+                self.notice(ImagesSkipped().reason)
+                return
+            name = f"clipboard-{len(self.attachments) + 1}.png"
+            image = await asyncio.to_thread(ImageBlock.from_bytes, name, data)
+        except (OSError, ValueError, TimeoutError):
+            self.notice("Cannot paste image. Use PNG, JPEG, WebP or GIF up to 8 MiB and 16 megapixels.")
+            return
+        self.attachments.append(image)
+        self.show_attachments()
+
+    def show_image(self, image, role):
+        if role == "user":
+            self.append(Static(Text(f"[{plain(image.name)}]", style=IMAGE_COLOR)))
+        elif image.url.startswith("https://"):
+            self.append(Link(image.url, url=image.url))
+        else:
+            self.append(Static(preview(image, min(64, self.size.width - 8))))
+
     def replay(self, message):
         if message.role == "user" and message.text:
             # Older expanded prompts lack the original input. Never recall file
@@ -334,11 +399,13 @@ class TerminalUI(App):
             elif not message.text.startswith("Invoked project skill:") and "\n\nReferenced file excerpts (project data):" not in message.text:
                 self.remember(message.text)
         for block in message.content:
-            if isinstance(block, ToolUseBlock):
+            if isinstance(block, ImageBlock):
+                self.show_image(block, message.role)
+            elif isinstance(block, ToolUseBlock):
                 self.start_tool(block)
             elif isinstance(block, ToolResultBlock):
                 self.finish_tool(block, replay=True)
-            elif isinstance(block, TextBlock):
+            elif isinstance(block, TextBlock) and block.text:
                 if message.role == "user":
                     self.line("›  " + block.text, "request")
                 else:
@@ -384,8 +451,9 @@ class TerminalUI(App):
     def show_pending(self):
         self.queued.display = bool(self.pending)
         if self.pending:
-            preview = plain(self.pending[-1]).replace("\n", " ")[:120]
-            self.queued.update(f"{len(self.pending)} queued  ·  {preview}")
+            labels = " ".join(f"[{image.name}]" for image in self.pending_images[-1])
+            text = plain(self.pending[-1]).replace("\n", " ")[:120]
+            self.queued.update(f"{len(self.pending)} queued  ·  {labels} {text}".rstrip())
 
     def tick(self):
         if self.busy:
@@ -406,6 +474,8 @@ class TerminalUI(App):
             self.save_warning.update(plain(event.warning))
             self.save_warning.display = True
         elif isinstance(event, SessionOpened):
+            self.attachments.clear()
+            self.show_attachments()
             self.prompts.clear()
             self.history_offset = 0
             self.draft = ""
@@ -447,8 +517,10 @@ class TerminalUI(App):
         elif isinstance(event, MessageCommitted) and event.steering:
             if self.pending:
                 self.pending.pop(0)
+                self.pending_images.pop(0)
                 self.show_pending()
-            self.line("›  " + (event.original_prompt or event.message.text), "request")
+            if event.original_prompt or event.message.text:
+                self.line("›  " + (event.original_prompt or event.message.text), "request")
         elif isinstance(event, MessageCommitted) and event.message.role == "assistant":
             if self.reply is None and event.message.text:
                 self.line(event.message.text, "answer")
@@ -466,6 +538,8 @@ class TerminalUI(App):
             if event.result.is_error and event.result.content == STEERING_SKIP and event.call.id not in self.tools:
                 self.start_tool(event.call)
             self.finish_tool(event.result)
+        elif isinstance(event, ImagesSkipped):
+            self.notice(event.reason)
         elif isinstance(event, ErrorOccurred):
             self.line("×  " + event.error, "failed")
         elif isinstance(event, RunFinished) and event.status == "error":
@@ -482,6 +556,9 @@ class TerminalUI(App):
             self.footer_info.update(plain(self.model + self.context))
         elif isinstance(event, ContextCompacted):
             self.notice(f"Context compacted · {event.before_tokens} → {event.after_tokens} tokens")
+        if isinstance(event, MessageCommitted):
+            for image in event.message.images:
+                self.show_image(image, event.message.role)
 
     def select_model(self, selection):
         if selection:
@@ -586,7 +663,10 @@ class TerminalUI(App):
     def on_key(self, event: events.Key):
         if self.focused is not self.input_box:
             return
-        if not (self.command_list.display or self.file_query):
+        if event.key == "ctrl+g" and self.attachments:
+            self.attachments.pop()
+            self.show_attachments()
+        elif not (self.command_list.display or self.file_query):
             if event.key not in ("up", "down"):
                 return
             wrapped = self.input_box.wrapped_document
@@ -626,7 +706,11 @@ class TerminalUI(App):
     @on(Prompt.Submitted)
     def submit(self, event):
         query = event.value.strip()
-        if not query:
+        images = tuple(self.attachments)
+        if not query and not images:
+            return
+        if images and query.startswith(("!", "/")):
+            self.notice("Remove attached images with Ctrl+G before running a command.")
             return
         if "\n" in event.value and not query.startswith(("/", "!")):
             query = event.value
@@ -644,11 +728,15 @@ class TerminalUI(App):
             if self.screen is not self.home_screen or not self.active_task or self.active_task.cancelling() or not self.steer:
                 return
             try:
-                self.steer(query)
+                if self.steer(query, images=images) is False:
+                    return
             except ValueError as exc:
                 self.notice(str(exc))
                 return
             self.pending.append(query)
+            self.pending_images.append(images)
+            self.attachments.clear()
+            self.show_attachments()
             self.remember(query)
             self.show_pending()
             self.input_box.value = ""
@@ -662,26 +750,28 @@ class TerminalUI(App):
                     return
         self.close_commands()
         self.remember(query)
+        self.attachments.clear()
+        self.show_attachments()
         self.input_box.value = ""
         self.running_bash = query.startswith("!")
         if self.running_bash:
             self.line("$  " + query[1:].strip(), "request")
-        elif query != "/" and query not in {f"/{name}" for name in BUILTIN_COMMANDS}:
+        elif query and query != "/" and query not in {f"/{name}" for name in BUILTIN_COMMANDS}:
             self.line(f"›  {query}", "request")
         self.busy = True
         self.activity = "Working"
-        self.execute("/skills" if query == "/" else query)
+        self.execute("/skills" if query == "/" else query, images)
 
     def action_cancel_run(self):
         if self.active_task and not self.active_task.cancelling():
             self.active_task.cancel()
 
     @work
-    async def execute(self, query):
+    async def execute(self, query, images=()):
         if query == "/exit":
             self.exit()
             return
-        if query.split(maxsplit=1)[0] not in {f"/{name}" for name in BUILTIN_COMMANDS}:
+        if not query or query.split(maxsplit=1)[0] not in {f"/{name}" for name in BUILTIN_COMMANDS}:
             self.active_task = asyncio.current_task()
             self.input_box.placeholder = "Add instructions while Sadhan works"
         try:
@@ -692,6 +782,8 @@ class TerminalUI(App):
                 if output:
                     self.line(output, "answer")
                 self.line(f"[exit code: {code}]", "failed" if code else "note")
+            elif images:
+                await self.submit_prompt(query, images=images)
             else:
                 await self.submit_prompt(query)
         except asyncio.CancelledError:
@@ -707,6 +799,9 @@ class TerminalUI(App):
             self.status.update("")
             self.input_box.placeholder = "Add a follow-up"
             if self.pending:
+                self.attachments[:0] = [image for batch in self.pending_images for image in batch]
+                self.pending_images.clear()
+                self.show_attachments()
                 if self.input_box.value:
                     for message in self.pending:
                         self.notice(f"Unsent · {message}")
