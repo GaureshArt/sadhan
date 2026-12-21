@@ -1,0 +1,15 @@
+export const topics = [
+  { group: "Getting started", slug: "", title: "Quick start", keywords: "install Linux pip Python first prompt setup uv source" },
+  { group: "Getting started", slug: "concepts", title: "Core concepts", keywords: "features architecture agent loop tools events harness models history" },
+  { group: "Getting started", slug: "models", title: "Models & API keys", keywords: "authentication credentials environment openrouter deepseek claude ollama local keyring reasoning context tokens litellm" },
+  { group: "Using Sadhan", slug: "commands", title: "Slash commands", keywords: "/models /sessions /continue /resume /skills /exit shortcuts review" },
+  { group: "Using Sadhan", slug: "prompts", title: "Files, images & steering", keywords: "prompts attachments clipboard @ mentions cancel keyboard history shortcuts vision screenshot" },
+  { group: "Using Sadhan", slug: "sessions", title: "Sessions & context", keywords: "history resume continue rename transcript compaction tokens project" },
+  { group: "Using Sadhan", slug: "tools", title: "Tools & permissions", keywords: "web tinyfish bash approval security shell files diff local commands" },
+  { group: "Extending Sadhan", slug: "skills", title: "Project skills", keywords: "markdown SKILL.md /review custom command" },
+  { group: "Extending Sadhan", slug: "plugins", title: "Python plugins", keywords: "hooks tools register host" },
+  { group: "Reference", slug: "cli", title: "CLI reference", keywords: "flags limits cost steps timeout max iterations options one shot plain mode" },
+] as const;
+
+export type Topic = (typeof topics)[number];
+export const href = (topic: Topic) => topic.slug ? `/docs/${topic.slug}/` : "/docs/";
