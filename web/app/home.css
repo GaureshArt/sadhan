@@ -100,7 +100,7 @@
 .notes details { border-bottom: 1px solid var(--line); }
 .notes summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; padding: 16px 4px; font-weight: bold; }
 .notes summary:hover { color: #ad3f0d; }
-.notes details[open] svg { transform: rotate(45deg); }
+.notes details[open] summary svg { transform: rotate(45deg); }
 .notes details td { font: 400 20px "Gaegu", sans-serif; }
 .notes details p, .notes .caveat { color: var(--muted); font-size: 20px; margin-top: 18px; }
 .shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; }
@@ -122,4 +122,21 @@
   .mug { bottom: 5%; }
   .doodles .code { bottom: 10%; }
   .scroll { bottom: 1%; }
+}
+
+.issue-list small { display: block; font-size: 16px; }
+.issue-list tbody th { width: 39%; }
+.issue-list th span { display: block; font-size: 19px; line-height: 1.2; font-weight: 400; }
+.issue-list a { text-decoration: underline; text-underline-offset: 3px; }
+.issue-list a:last-child { font: 500 13px var(--mono); color: var(--muted); }
+.issue-list a:hover { color: #ad3f0d; }
+.issue-list td small { display: none; }
+@media (max-width: 700px) {
+  .issue-list thead { display: none; }
+  .issue-list, .issue-list tbody { display: block; }
+  .issue-list tr { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .issue-list tbody th { grid-column: 1 / -1; width: auto; font-size: 21px; border-bottom: none; padding: 22px 0 0; }
+  .issue-list th span { margin: 8px 0 3px; }
+  .notes details .issue-list td { text-align: left; font-weight: 700; }
+  .issue-list td small { display: block; white-space: normal; font-size: 15px; line-height: 1.1; margin: 5px 0; }
 }

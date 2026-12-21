@@ -37,3 +37,32 @@ export const runs: Run[] = [
 export function resolved(run: Run) {
   return projects.filter(project => run.outcomes[project] === "Resolved").length;
 }
+
+// SWE-bench instance numbers refer to the fixing PR, not the reported issue.
+export const reports = {
+  Django: {
+    issue: 33374, url: "https://code.djangoproject.com/ticket/33374",
+    pr: 15213, repo: "django/django",
+    task: "Fix invalid SQL when ExpressionWrapper negates an empty primary-key filter.",
+  },
+  "scikit-learn": {
+    issue: 11024, url: "https://github.com/scikit-learn/scikit-learn/issues/11024",
+    pr: 11040, repo: "scikit-learn/scikit-learn",
+    task: "Reject floating-point neighbor counts before the nearest-neighbor search starts.",
+  },
+  Sphinx: {
+    issue: 8417, url: "https://github.com/sphinx-doc/sphinx/issues/8417",
+    pr: 10325, repo: "sphinx-doc/sphinx",
+    task: "Let autodoc exclude inherited members from several base classes at once.",
+  },
+  pytest: {
+    issue: 5845, url: "https://github.com/pytest-dev/pytest/issues/5845",
+    pr: 6116, repo: "pytest-dev/pytest",
+    task: "Add a short alias for --collect-only so users can list tests without running them.",
+  },
+  SymPy: {
+    issue: 15584, url: "https://github.com/sympy/sympy/issues/15584",
+    pr: 15678, repo: "sympy/sympy",
+    task: "Handle equations and dependent functions such as f(x) in implicit differentiation.",
+  },
+} satisfies Record<typeof projects[number], { issue: number; url: string; pr: number; repo: string; task: string }>;

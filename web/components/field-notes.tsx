@@ -1,8 +1,7 @@
 import { ArrowUpRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { repo } from "./navigation";
-
-import { projects, resolved, runs } from "./benchmark-data";
+import { projects, reports, resolved, runs } from "./benchmark-data";
 
 function Benchmarks() {
   return (
@@ -39,15 +38,29 @@ function Benchmarks() {
       </table>
       <details>
         <summary>See each issue <Plus size={20} /></summary>
-        <table>
-          <thead><tr><th>Project</th>{runs.map(run => <th key={run.date}>{run.date}</th>)}</tr></thead>
+        <table className="issue-list">
+          <thead><tr><th>Original issue</th>{runs.map(run => (
+            <th key={run.date}>{run.model.split(" ")[0]}<small>{run.date}</small></th>
+          ))}</tr></thead>
           <tbody>
-            {projects.map(project => (
-              <tr key={project}>
-                <th scope="row">{project}</th>
-                {runs.map(run => <td key={run.date}>{run.outcomes[project]}</td>)}
-              </tr>
-            ))}
+            {projects.map(project => {
+              const { issue, url, repo, pr, task } = reports[project];
+              return (
+                <tr key={project}>
+                  <th scope="row">
+                    <a href={url}>{project} #{issue} <ArrowUpRight size={16} /></a>
+                    <span>{task}</span>
+                    <a href={`https://github.com/${repo}/pull/${pr}`}>PR #{pr}</a>
+                  </th>
+                  {runs.map(run => (
+                    <td key={run.date}>
+                      <small>{run.model.split(" ")[0]}<br />{run.date}</small>
+                      {run.outcomes[project]}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         <p>Only resolved and failed patches received official grades. The other attempts ended before grading. The first DeepSeek run on Django was stopped manually.</p>
