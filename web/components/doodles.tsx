@@ -1,21 +1,29 @@
 function Computer() {
   return (
-    <svg className="computer" viewBox="0 0 186 162">
-      <path d="M61 122C32 115 9 148 5 127C2 113 27 108 22 122Q18 130 2 126"/>
-      <path fill="currentColor" d="M55 27L76 19Q86 16 140 24Q147 25 149 33L151 102Q151 109 145 110L126 117L54 108Z"/>
-      <path fill="var(--paper)" d="M43 35Q43 23 55 24Q84 22 122 27Q131 28 131 38L130 107Q130 116 121 117L48 113Q40 113 41 101Z"/>
-      <path fill="var(--paper)" d="M53 114L53 121L120 125L141 117L140 113L123 117Z"/>
-      <path fill="currentColor" d="M52 43Q52 35 62 36Q92 35 113 39Q120 40 120 48L119 77Q119 85 110 86L60 84Q50 83 51 74Z"/>
-      <path stroke="var(--paper)" strokeWidth="5" d="M74 52L74 60M96 53L96 61"/>
-      <path stroke="var(--paper)" d="M76 69Q84 79 94 69"/>
-      <path stroke="var(--accent)" strokeWidth="5" d="M64 65L68 65M102 66L106 66"/>
-      <path d="M92 100Q104 99 116 101M59 98L60 98" strokeWidth="5"/>
-      <path stroke="var(--paper)" strokeWidth="2" d="M138 43L138 60M143 42L143 58M135 32L141 30"/>
-      <path fill="var(--paper)" d="M43 125L106 129L124 147L123 153L40 149Q35 148 35 144Z"/>
-      <path d="M36 143L122 147M48 131L103 134M46 136L108 139M56 130L55 136M69 132L69 137M83 132L84 137M96 133L97 138" strokeWidth="2.3"/>
-      <path d="M28 49L11 42M36 34L22 19M50 16L45 4M159 73Q181 78 173 96T150 125Q136 141 153 144"/>
-      <path fill="var(--accent)" d="M161 131Q178 131 181 141Q183 149 166 150Q151 150 151 144Q151 137 161 131Z"/>
-      <path d="M158 135L163 138" strokeWidth="2.2"/>
+    <svg className="computer" viewBox="0 0 210 208">
+      {/* The cable has a mind of its own. */}
+      <path d="M152 99C218 91 201 57 185 68C170 81 208 103 204 136Q201 151 188 145" />
+      <path fill="var(--lime)" d="M188 136Q196 144 183 153L169 143L179 132Z" />
+      <path d="M175 137L167 131M182 132L175 126" />
+      <path d="M32 39L15 22M50 29L45 7M21 56L5 52" strokeWidth="4.5"/>
+      <path fill="var(--pink)" d="M153 11L179 3L169 21L185 19L150 49L157 32L140 36Z" />
+      <path fill="var(--lime)" d="M68 134Q45 148 44 171L61 163Q40 186 44 202Q85 186 91 164L94 177Q110 157 102 134Z"/>
+      <path fill="var(--pink)" d="M83 135Q83 166 59 184L69 159L61 161L73 137Z" />
+      <path d="M34 160L25 175M105 179L96 194" />
+      <path fill="var(--accent)" d="M45 45Q59 27 74 26L146 39Q161 41 160 59L155 120Q155 133 132 144Z" />
+      <path fill="currentColor" d="M130 142L145 134L138 150L117 156L45 147L42 130Z"/>
+      <path fill="var(--lilac)" d="M33 54Q34 37 48 39L124 48Q142 49 138 68L132 134Q131 148 117 145L40 136Q24 135 26 123Z" />
+      <path fill="currentColor" d="M43 65Q44 51 59 55L114 61Q127 62 124 77L121 106Q120 114 107 114L51 107Q36 106 39 95Z" />
+      <path d="M43 120L46 120M94 128L117 130" strokeWidth="5"/>
+      <path d="M146 81L145 104M152 76L151 98M138 53L149 46" strokeWidth="2.4"/>
+      <g stroke="var(--paper)" strokeWidth="3.3">
+        <path d="M62 83Q49 73 60 66Q73 60 75 72Q77 83 66 81Q57 77 65 71L68 73" />
+        <path d="M94 72L109 88M93 87L110 73" strokeWidth="4.7"/>
+        <path d="M66 90Q79 103 97 93"/>
+      </g>
+      <path fill="var(--pink)" d="M78 98Q84 100 95 96Q99 120 86 119Q75 118 78 98Z"/>
+      <path d="M86 99L87 107" strokeWidth="2.4"/>
+      <path d="M129 170Q144 174 150 162M138 183L144 181"/>
     </svg>
   );
 }

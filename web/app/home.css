@@ -48,7 +48,7 @@
   pointer-events: none;
 }
 .doodles svg { position: absolute; stroke-width: 3.4; }
-.computer { width: 12%; left: 10.5%; top: 22%; transform: rotate(-10deg); }
+.computer { width: 14%; left: 9.5%; top: 18%; transform: rotate(10deg); }
 .plane { width: 14%; right: 9.5%; top: 12%; }
 .mug { width: 9.5%; right: 16%; bottom: 22%; transform: rotate(9deg); }
 .doodles .code { width: 6.5%; left: 20%; bottom: 24%; transform: rotate(10deg); stroke-width: 6; }
