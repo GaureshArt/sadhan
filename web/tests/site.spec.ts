@@ -47,3 +47,16 @@ test("the exported error page links back home", async ({ page }) => {
   await page.getByRole("link", { name: "Back to Sadhan" }).click();
   await expect(page.locator("h1")).toHaveText("Sadhan");
 });
+
+test("Ctrl+K opens the topic filter and selects a previous query", async ({ page }) => {
+  await page.goto("/docs/");
+  const input = page.getByRole("searchbox");
+  await page.keyboard.press("Control+k");
+  await expect(input).toBeFocused();
+  await page.keyboard.type("markdown");
+  await expect(page.getByRole("navigation", { name: "Documentation" }).getByRole("link")).toHaveText("Project skills");
+  await page.keyboard.press("Control+k");
+  await expect.poll(() => input.evaluate((el: HTMLInputElement) => el.selectionEnd! - el.selectionStart!)).toBe(8);
+  await page.keyboard.type("ollama");
+  await expect(input).toHaveValue("ollama");
+});

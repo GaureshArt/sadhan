@@ -72,3 +72,12 @@
   .example pre { font-size: 13px; padding: 10px 4px; }
   .guide article nav { font-size: 18px; }
 }
+.sidebar kbd {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: 500 11px var(--mono);
+  padding: 3px 6px;
+  color: var(--muted);
+}
+.sidebar label:focus-within kbd { display: none; }
