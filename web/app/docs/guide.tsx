@@ -1,3 +1,4 @@
+import { GuideData } from "@/components/structured-data";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { Sidebar } from "./sidebar";
@@ -20,6 +21,7 @@ export function Guide({ slug, children }: { slug: Topic["slug"]; children: React
   const next = topics[index + 1];
   return (
     <main id="main" className="guide wrap">
+      <GuideData topic={topics[index]} />
       <Sidebar current={slug} />
       <article>
         <div className="group">Docs / {topics[index].group}</div>

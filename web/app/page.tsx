@@ -1,3 +1,4 @@
+import { ProductData } from "@/components/structured-data";
 import { description, pageMetadata } from "./site";
 import { FieldNotes } from "@/components/field-notes";
 import Link from "next/link";
@@ -12,6 +13,7 @@ const install = "pip install sadhan";
 export default function Home() {
   return (
     <main id="main">
+      <ProductData />
       <section className="hero" aria-label="Install Sadhan">
         <Doodles />
         <div className="intro">
