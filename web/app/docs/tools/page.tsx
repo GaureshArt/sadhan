@@ -1,6 +1,7 @@
+import Link from "next/link";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Tools & permissions" };
+export const metadata = { title: "Bash & file tools" };
 
 export default function Tools() {
   return (
@@ -17,8 +18,7 @@ export default function Tools() {
       <Example>!git status --short</Example>
       <p>Each local command starts in a fresh shell. Chain commands to work in another directory. File changes persist and can be seen by the agent. The normal approvals and timeouts apply.</p>
       <Example>!cd src &amp;&amp; ls</Example>
-      <h2>Optional web access</h2>
-      <p>Set <code>TINYFISH_API_KEY</code> in the environment to use TinyFish search and fetch. Pass <code>--no-web</code> to omit the web tools. This leaves shell access in place.</p>
+      <p>For search and page retrieval, see <Link href="/docs/web/">Web tools</Link>.</p>
     </Guide>
   );
 }
