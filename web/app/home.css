@@ -50,13 +50,13 @@
 .doodles svg { position: absolute; stroke-width: 3.4; }
 .computer { width: 14%; left: 9.5%; top: 18%; transform: rotate(10deg); }
 .saucer { width: 14%; right: 9.5%; top: 12%; }
-.mug { width: 9.5%; right: 16%; bottom: 22%; transform: rotate(9deg); }
+.planet { width: 12%; right: 14%; bottom: 21%; transform: rotate(-9deg); }
 .doodles .code { width: 6.5%; left: 20%; bottom: 24%; transform: rotate(10deg); stroke-width: 6; }
 .spark { width: 4.2%; top: 9%; left: 28%; }
 .twinkle { width: 2.6%; bottom: 43%; right: 10%; }
 @media (max-width: 950px) {
   .computer { left: 5%; width: 14%; }
-  .mug { right: 9%; width: 12%; }
+  .planet { right: 9%; width: 12%; }
   .saucer { right: 5%; width: 16%; }
   .doodles .code { left: 12%; width: 8%; }
 }
@@ -69,7 +69,7 @@
   .read-docs { font-size: 22px; margin-top: 19px; }
   .computer { left: 8%; top: 5%; width: min(23%, 105px); }
   .saucer { right: 7%; top: 3%; width: min(23%, 115px); }
-  .mug { right: 10%; bottom: 9%; width: min(19%, 94px); }
+  .planet { right: 10%; bottom: 9%; width: min(19%, 94px); }
   .doodles .code { left: 12%; bottom: 14%; width: 14%; }
   .spark { left: 10%; top: 67%; width: 6%; }
   .twinkle { right: 10%; bottom: 31%; width: 4%; }
@@ -120,7 +120,7 @@
   .computer { top: 3%; width: 21%; }
   .spark { top: 72%; }
   .twinkle { bottom: 25%; }
-  .mug { bottom: 5%; }
+  .planet { bottom: 5%; }
   .doodles .code { bottom: 10%; }
   .scroll { bottom: 1%; }
 }

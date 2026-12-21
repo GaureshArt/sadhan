@@ -61,16 +61,19 @@ function Saucer() {
   );
 }
 
-function Mug() {
+function Planet() {
   return (
-    <svg className="mug" viewBox="0 0 142 140">
-      <path d="M40 40C48 32 27 26 42 14M61 37C76 23 50 20 64 4M81 40C91 32 76 24 88 15"/>
-      <path fill="var(--paper)" d="M88 72C130 34 148 97 91 109L92 96C128 89 120 64 93 84Z"/>
-      <path fill="var(--paper)" d="M18 58Q21 112 42 121Q63 131 85 118Q100 105 101 58Z"/>
-      <ellipse cx="59.5" cy="58" rx="41.5" ry="10.5" fill="var(--paper)"/>
-      <path fill="currentColor" d="M28 64Q53 54 91 64Q62 72 28 64Z"/>
-      <path fill="var(--accent)" strokeWidth="2.5" d="M62 88C47 70 35 91 61 105C91 85 70 74 62 88Z"/>
-      <path d="M15 125Q57 130 108 125M41 134Q70 136 92 133"/>
+    <svg className="planet" viewBox="0 0 190 160">
+      <path fill="var(--lime)" d="M161 85C136 136 62 147 14 122C-7 112 14 78 81 55Q111 48 130 46Z"/>
+      <path fill="var(--pink)" d="M40 85C34 38 72 12 110 20C155 28 172 83 145 116C122 147 52 147 40 85Z"/>
+      <path d="M59 52Q67 37 82 35M90 32L93 32" stroke="white" strokeWidth="6"/>
+      <ellipse cx="83" cy="66" rx="5.5" ry="11" fill="currentColor" transform="rotate(-13 83 66)"/>
+      <path d="M103 63L114 55M103 63L117 64M86 83Q100 90 108 76" strokeWidth="5"/>
+      <path fill="var(--lime)" d="M39 79C-12 123 54 115 109 95Q196 61 141 45L135 38C243 27 151 113 68 126Q15 135 6 116Q-3 97 40 69Z"/>
+      <path d="M151 87L160 81M175 49Q193 67 121 102" strokeWidth="2"/>
+      <path d="M21 9Q23 25 38 28Q23 30 20 47Q18 31 4 28Q18 25 21 9Z" fill="var(--accent)"/>
+      <path d="M166 115L166 137M156 126L177 125M47 142L43 153M37 146L53 150"/>
+      <circle cx="139" cy="17" r="5" fill="var(--lime)"/>
     </svg>
   );
 }
@@ -80,7 +83,7 @@ export function Doodles() {
     <div className="doodles" aria-hidden="true">
       <Computer />
       <Saucer />
-      <Mug />
+      <Planet />
       <svg className="code" viewBox="0 0 118 74" strokeWidth="6">
         <path d="M34 16Q22 23 6 36L31 56M75 5Q59 35 45 69M91 19L111 41L85 56"/>
       </svg>
