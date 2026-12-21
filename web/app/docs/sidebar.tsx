@@ -8,6 +8,7 @@ import { href, topics, type Topic } from "./topics";
 export function Sidebar({ current }: { current: Topic["slug"] }) {
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const [index, setIndex] = useState<Record<string, string>>();
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -26,9 +27,19 @@ export function Sidebar({ current }: { current: Topic["slug"] }) {
     return () => window.removeEventListener("keydown", focusFilter);
   }, []);
 
-  const visible = topics.filter(({ title, keywords }) =>
+  async function loadIndex() {
+    if (index) return;
+    try {
+      const response = await fetch("/docs/search.json");
+      if (response.ok) setIndex(await response.json());
+    } catch {
+      // Titles and keywords remain available offline.
+    }
+  }
+
+  const visible = topics.filter(({ title, keywords, slug }) =>
     filter.trim().toLowerCase().split(/\s+/).every(word =>
-      (title + " " + keywords).toLowerCase().includes(word)
+      (title + " " + keywords + " " + (index?.[slug] ?? "")).toLowerCase().includes(word)
     )
   );
 
@@ -41,7 +52,7 @@ export function Sidebar({ current }: { current: Topic["slug"] }) {
       <div id="topics" className={expanded ? "expanded" : ""}>
         <label>
           <Search size={18} />
-          <input ref={search} aria-keyshortcuts="Control+k Meta+k" aria-label="Filter topics" placeholder="Filter topics" type="search"
+          <input ref={search} aria-keyshortcuts="Control+k Meta+k" aria-label="Filter docs" placeholder="Filter docs" onFocus={loadIndex} type="search"
             value={filter} onChange={e => setFilter(e.target.value)} />
           <kbd aria-hidden="true">Ctrl K</kbd>
         </label>

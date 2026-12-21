@@ -53,7 +53,7 @@ test("Ctrl+K opens the topic filter and selects a previous query", async ({ page
   const input = page.getByRole("searchbox");
   await page.keyboard.press("Control+k");
   await expect(input).toBeFocused();
-  await page.keyboard.type("markdown");
+  await page.keyboard.type("skill.md");
   await expect(page.getByRole("navigation", { name: "Documentation" }).getByRole("link")).toHaveText("Project skills");
   await page.keyboard.press("Control+k");
   await expect.poll(() => input.evaluate((el: HTMLInputElement) => el.selectionEnd! - el.selectionStart!)).toBe(8);
@@ -76,4 +76,15 @@ test("chart switches between resolutions, calls and recorded costs", async ({ pa
   await page.getByRole("button", { name: "Model cost" }).click();
   await expect(last.getByRole("cell").last()).toHaveText("$0.3726");
   await checkWidth(page);
+});
+
+test("docs filter finds prose and commands outside the topic labels", async ({ page }) => {
+  await page.goto("/docs/");
+  await page.keyboard.press("Control+k");
+  const input = page.getByRole("searchbox");
+  const results = page.getByRole("navigation", { name: "Documentation" }).getByRole("link");
+  await input.fill("megapixels");
+  await expect(results).toHaveText("Images & vision");
+  await input.fill("site:docs.python.org");
+  await expect(results).toHaveText("Web tools");
 });
