@@ -9,7 +9,7 @@ export function pageMetadata(path: string, title: string, description: string): 
   const url = new URL(path, site).href;
   const image = {
     url: imageUrl, width: 1200, height: 630, type: "image/png",
-    alt: "Sadhan, an open-source AI coding harness for your terminal. Install with pip install sadhan.",
+    alt: "Sadhan — The open-source AI coding harness for your terminal, with a winking green terminal.",
   };
   return {
     title,
