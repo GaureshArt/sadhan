@@ -28,3 +28,7 @@ npm test
 The browser tests serve the latest `out/` build locally with Python 3 on port 3173. Rebuild after changing pages. If Chromium is already installed, set `CHROMIUM_PATH` to its executable instead of downloading another copy.
 
 Serve `out/` at the site root on a static host with directory index support. Use `404.html` for missing routes.
+
+## Production URLs
+
+Search metadata, social cards and crawler files use Vercel’s production domain at build time, including on previews. To override it or deploy elsewhere, set `SITE_URL` to the full public origin with HTTPS before building. Rebuild after a domain change. Without either setting, local builds use `http://localhost:3000`.
