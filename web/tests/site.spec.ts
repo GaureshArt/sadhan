@@ -1,0 +1,49 @@
+import { expect, test, type Page } from "@playwright/test";
+import { href, topics } from "../app/docs/topics";
+
+async function checkWidth(page: Page) {
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+}
+
+test("install command copies without the prompt, and benchmark details expand", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Copy to clipboard" }).click();
+  await expect(page.getByRole("status")).toHaveText("Copied!");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("pip install sadhan");
+  await page.getByLabel("Scroll to philosophy").click();
+  await expect(page.locator("#philosophy h2")).toBeInViewport();
+  await page.getByText("See each issue").click();
+  await expect(page.getByRole("rowheader", { name: "Django" })).toBeVisible();
+  await checkWidth(page);
+});
+
+test("navigate from the hero to a skill and copy its Markdown", async ({ page, isMobile }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Read the docs" }).click();
+  if (isMobile) await page.getByRole("button", { name: "Documentation" }).click();
+  const input = page.getByRole("searchbox");
+  await input.fill("zzz");
+  await page.getByRole("button", { name: "Clear filter" }).click();
+  await input.fill("markdown");
+  await page.getByRole("link", { name: "Project skills" }).click();
+  await expect(page).toHaveURL("/docs/skills/");
+  await page.getByRole("button", { name: "Copy to clipboard" }).nth(1).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^---\ndescription: Review/);
+});
+
+test("every topic loads directly and fits the viewport", async ({ page }) => {
+  for (const topic of topics) {
+    const response = await page.goto(href(topic));
+    expect(response?.status()).toBe(200);
+    await expect(page.locator("h1")).toHaveText(topic.title);
+    await checkWidth(page);
+  }
+});
+
+test("the exported error page links back home", async ({ page }) => {
+  await page.goto("/404.html");
+  await expect(page.locator("#main h1")).toHaveText("Page not found");
+  await page.getByRole("link", { name: "Back to Sadhan" }).click();
+  await expect(page.locator("h1")).toHaveText("Sadhan");
+});
