@@ -1,6 +1,11 @@
+import { pageMetadata } from "@/app/site";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Models & API keys" };
+export const metadata = pageMetadata(
+  "/docs/models/",
+  "Models & API keys · Sadhan Docs",
+  "Connect Sadhan to a model provider, set an API key, use the Linux keyring or run a local Ollama model. Learn how to adjust token settings.",
+);
 
 export default function Models() {
   return (

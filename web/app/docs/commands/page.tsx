@@ -1,7 +1,12 @@
+import { pageMetadata } from "@/app/site";
 import Link from "next/link";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Slash commands" };
+export const metadata = pageMetadata(
+  "/docs/commands/",
+  "Slash commands · Sadhan Docs",
+  "Learn how to use Sadhan slash commands to switch models, reopen sessions, browse project skills and run custom commands in your terminal.",
+);
 
 export default function Commands() {
   return (

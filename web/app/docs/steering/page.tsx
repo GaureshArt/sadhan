@@ -1,7 +1,12 @@
+import { pageMetadata } from "@/app/site";
 import Link from "next/link";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Steering a run" };
+export const metadata = pageMetadata(
+  "/docs/steering/",
+  "Steering a run · Sadhan Docs",
+  "Steer a running Sadhan task from the terminal, queue corrections and cancel with Esc. Learn what happens to pending tools and unsent messages.",
+);
 
 export default function Steering() {
   return (

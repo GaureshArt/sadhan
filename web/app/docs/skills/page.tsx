@@ -1,6 +1,11 @@
+import { pageMetadata } from "@/app/site";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Project skills" };
+export const metadata = pageMetadata(
+  "/docs/skills/",
+  "Project skills · Sadhan Docs",
+  "Create a reusable Sadhan skill in SKILL.md and invoke it as a slash command. Includes a code review example and skill discovery rules.",
+);
 
 export default function Skills() {
   return (

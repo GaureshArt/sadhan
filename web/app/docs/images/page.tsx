@@ -1,7 +1,12 @@
+import { pageMetadata } from "@/app/site";
 import Link from "next/link";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Images & vision" };
+export const metadata = pageMetadata(
+  "/docs/images/",
+  "Images & vision · Sadhan Docs",
+  "Attach screenshots to Sadhan prompts with a vision model, clipboard paste or file mentions. Check supported formats, image limits and session storage.",
+);
 
 export default function Images() {
   return (

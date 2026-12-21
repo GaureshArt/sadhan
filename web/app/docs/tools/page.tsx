@@ -1,7 +1,12 @@
+import { pageMetadata } from "@/app/site";
 import Link from "next/link";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Bash & file tools" };
+export const metadata = pageMetadata(
+  "/docs/tools/",
+  "Bash & file tools · Sadhan Docs",
+  "Inspect file changes, review Bash approval requests and run local commands in Sadhan. Understand which tools can access your workspace.",
+);
 
 export default function Tools() {
   return (

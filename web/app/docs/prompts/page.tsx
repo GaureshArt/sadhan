@@ -1,7 +1,12 @@
+import { pageMetadata } from "@/app/site";
 import Link from "next/link";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Prompts & files" };
+export const metadata = pageMetadata(
+  "/docs/prompts/",
+  "Prompts & files · Sadhan Docs",
+  "Write multiline prompts in Sadhan, mention project files with @, quote paths with spaces and recall earlier prompts from the terminal.",
+);
 
 export default function Prompts() {
   return (

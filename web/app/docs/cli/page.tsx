@@ -1,6 +1,11 @@
+import { pageMetadata } from "@/app/site";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "CLI reference" };
+export const metadata = pageMetadata(
+  "/docs/cli/",
+  "CLI reference · Sadhan Docs",
+  "Look up Sadhan CLI flags for one-shot prompts, models, session history, tool access, token limits, timeouts and per-run spending thresholds.",
+);
 
 export default function CLI() {
   return (

@@ -1,6 +1,11 @@
+import { pageMetadata } from "@/app/site";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Python plugins" };
+export const metadata = pageMetadata(
+  "/docs/plugins/",
+  "Python plugins · Sadhan Docs",
+  "Extend Sadhan with Python plugins. Register a custom tool, validate parameters and intercept tool calls with a before-tool hook.",
+);
 
 export default function Plugins() {
   return (

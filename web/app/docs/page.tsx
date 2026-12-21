@@ -1,7 +1,12 @@
+import { pageMetadata } from "@/app/site";
 import Link from "next/link";
 import { Example, Guide } from "./guide";
 
-export const metadata = { title: "Quick start" };
+export const metadata = pageMetadata(
+  "/docs/",
+  "Quick start · Sadhan Docs",
+  "Install Sadhan with pip on Linux, choose your first AI model and run a coding task in your terminal. Includes setup from source with uv.",
+);
 
 export default function QuickStart() {
   return (

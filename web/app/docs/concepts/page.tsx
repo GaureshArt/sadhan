@@ -1,7 +1,12 @@
+import { pageMetadata } from "@/app/site";
 import Link from "next/link";
 import { Guide } from "../guide";
 
-export const metadata = { title: "Core concepts" };
+export const metadata = pageMetadata(
+  "/docs/concepts/",
+  "Core concepts · Sadhan Docs",
+  "See how Sadhan connects a language model to your project through an agent loop, tool calls, approval hooks, persistent Bash and saved sessions.",
+);
 
 export default function Concepts() {
   return (

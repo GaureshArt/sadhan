@@ -1,7 +1,12 @@
+import { pageMetadata } from "@/app/site";
 import Link from "next/link";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Web tools" };
+export const metadata = pageMetadata(
+  "/docs/web/",
+  "Web tools · Sadhan Docs",
+  "Enable TinyFish web search and page retrieval in Sadhan, set TINYFISH_API_KEY and use web_search and web_fetch to check public documentation.",
+);
 
 export default function WebTools() {
   return (

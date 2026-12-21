@@ -1,6 +1,11 @@
+import { pageMetadata } from "@/app/site";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Sessions & context" };
+export const metadata = pageMetadata(
+  "/docs/sessions/",
+  "Sessions & context · Sadhan Docs",
+  "Resume a Sadhan conversation, rename saved sessions and manage the context window. Find out what is stored in project transcripts.",
+);
 
 export default function Sessions() {
   return (
