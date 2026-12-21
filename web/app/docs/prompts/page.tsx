@@ -1,6 +1,7 @@
+import Link from "next/link";
 import { Example, Guide } from "../guide";
 
-export const metadata = { title: "Files & images" };
+export const metadata = { title: "Prompts & files" };
 
 export default function Prompts() {
   return (
@@ -10,15 +11,7 @@ export default function Prompts() {
       <p>Type <code>@</code> and part of a filename to search the project. Use the arrows to choose a result, then Enter or Tab to insert it. Select a folder to browse inside it. Esc closes the picker. Quote paths with spaces.</p>
       <Example>Compare @src/main.py with @&quot;docs/entry point.md&quot; and list any missing flags.</Example>
       <p>You can mention up to five files. The first page of each becomes part of the model request and saved transcript.</p>
-      <h2>Attach screenshots</h2>
-      <p>Choose a vision model in <code>/models</code>. Mention a project image with <code>@</code> in any mode, or press Ctrl+V in the terminal UI to attach a clipboard image. Install wl-clipboard on Wayland or xclip on X11 for clipboard support.</p>
-      <Example>Compare @before.png and @after.png. Why did the button move?</Example>
-      <ul>
-        <li>Attach up to four PNG, JPEG, WebP or GIF images. Each may be up to 8 MiB and 16 megapixels.</li>
-        <li>Sadhan sends the first frame as PNG with metadata removed and the longest edge limited to 2,048 pixels. The PNG must also fit within 8 MiB.</li>
-        <li>Click an attachment or press Backspace at the start of the prompt to remove the last one. Check screenshots for secrets before sending.</li>
-        <li>If vision support is missing or unknown, Sadhan skips the images and sends any remaining text. Image-only prompts then make no request.</li>
-      </ul>
+      <p>For screenshots, see <Link href="/docs/images/">Images &amp; vision</Link>.</p>
       <h2>Recall an earlier prompt</h2>
       <p>Use ↑ on the first row or ↓ on the last row. Moving past the newest prompt restores your draft. History holds up to 100 conversation prompts, including steering, and skips commands and consecutive duplicates.</p>
     </Guide>

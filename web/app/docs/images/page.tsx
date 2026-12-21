@@ -1,0 +1,25 @@
+import Link from "next/link";
+import { Example, Guide } from "../guide";
+
+export const metadata = { title: "Images & vision" };
+
+export default function Images() {
+  return (
+    <Guide slug="images">
+      <p>Use screenshots to show the agent a layout bug, a visual regression or a design you want to implement. Start with a <Link href="/docs/models/">vision model</Link>. You can send an image alone or add a question.</p>
+      <h2>Attach screenshots</h2>
+      <p>Mention a project image with <code>@</code> in any mode, or press Ctrl+V in the terminal UI to attach a clipboard image. Install wl-clipboard on Wayland or xclip on X11 for clipboard support.</p>
+      <Example>Compare @before.png and @after.png. Why did the button move?</Example>
+      <p>Images also work when <Link href="/docs/steering/">steering an active run</Link>. If your terminal intercepts Ctrl+V, save the screenshot in your project and mention the path. The <code>--no-files</code> flag disables project image mentions.</p>
+      <h2>Formats and limits</h2>
+      <ul>
+        <li>Attach up to four PNG, JPEG, WebP or GIF images. Each may be up to 8 MiB and 16 megapixels.</li>
+        <li>Sadhan sends the first frame as PNG with metadata removed and the longest edge limited to 2,048 pixels. The PNG must also fit within 8 MiB.</li>
+        <li>Click an attachment or press Backspace at the start of the prompt to remove the last one. Check screenshots for secrets before sending.</li>
+        <li>If vision support is missing or unknown, Sadhan skips the images and sends any remaining text. Image-only prompts then make no request.</li>
+      </ul>
+      <h2>What gets saved?</h2>
+      <p>Sent images and generated images or links are stored in the session transcript. Resuming a conversation can send previous input images to the selected vision model. Remove sensitive information from screenshots before attaching them.</p>
+    </Guide>
+  );
+}
