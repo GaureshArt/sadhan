@@ -14,6 +14,7 @@ export function pageMetadata(path: string, title: string, description: string): 
   return {
     title,
     description,
+    robots: { index: true, follow: true, googleBot: { "max-image-preview": "large" } },
     alternates: { canonical: url },
     openGraph: {
       type: "website", siteName: "Sadhan", url, title, description, images: [image],

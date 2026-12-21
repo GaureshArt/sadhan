@@ -11,7 +11,6 @@ export const metadata: Metadata = {
   metadataBase: site,
   applicationName: "Sadhan",
   title: "Sadhan",
-  robots: { index: true, follow: true, googleBot: { "max-image-preview": "large" } },
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
