@@ -1,0 +1,77 @@
+.hero {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: clamp(650px, calc(100svh - var(--header)), 950px);
+  padding: 46px 0 132px;
+}
+.intro { position: relative; display: flex; align-items: center; flex-direction: column; text-align: center; }
+.intro h1 {
+  position: relative;
+  font-size: clamp(96px, 11.6vw, 186px);
+  letter-spacing: -.035em;
+  line-height: 1;
+}
+.intro h1 svg { position: absolute; right: -.36em; top: .06em; width: .4em; fill: var(--orange); }
+.intro p { font-size: clamp(27px, 2.38vw, 38px); line-height: 1.06; margin: 28px auto 38px; letter-spacing: -.035em; }
+.intro p span { position: relative; display: inline-block; }
+.intro p svg { position: absolute; left: -3%; bottom: -.09em; width: 108%; }
+.install {
+  display: flex;
+  align-items: center;
+  padding: 10px 11px 10px 24px;
+  font: 450 18px/1.4 var(--mono);
+  letter-spacing: -.015em;
+  color: #fffaf1;
+  border-radius: 15px;
+  background: var(--ink);
+  box-shadow: 0 4px 0 #211f1c20;
+}
+.install > span { color: var(--orange); margin-right: 13px; font-weight: 600; }
+.install .copy { margin-left: 29px; }
+.read-docs { font-size: 24px; margin-top: 24px; gap: 10px; }
+.read-docs svg, .intro p svg, .scroll svg, .doodles svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.intro p svg { stroke: var(--orange); stroke-width: 3.6; }
+.scroll { position: absolute; bottom: 4%; line-height: 0; padding: 8px 16px; }
+.scroll:hover { transform: translateY(5px); }
+.doodles {
+  width: min(100%, 1540px);
+  height: 100%;
+  position: absolute;
+  pointer-events: none;
+}
+.doodles svg { position: absolute; stroke-width: 3.4; }
+.computer { width: 12%; left: 10.5%; top: 22%; transform: rotate(-10deg); }
+.plane { width: 14%; right: 9.5%; top: 12%; }
+.mug { width: 9.5%; right: 16%; bottom: 22%; transform: rotate(9deg); }
+.doodles .code { width: 6.5%; left: 20%; bottom: 24%; transform: rotate(10deg); stroke-width: 6; }
+.spark { width: 4.2%; top: 9%; left: 28%; }
+.twinkle { width: 2.6%; bottom: 43%; right: 10%; }
+@media (max-width: 950px) {
+  .computer { left: 5%; width: 14%; }
+  .mug { right: 9%; width: 12%; }
+  .plane { right: 5%; width: 16%; }
+  .doodles .code { left: 12%; width: 8%; }
+}
+@media (max-width: 700px) {
+  .hero { min-height: clamp(650px, calc(100svh - var(--header)), 840px); padding: 110px 0 160px; }
+  .intro h1 { font-size: clamp(76px, 23.5vw, 110px); }
+  .intro p { font-size: clamp(22px, 6vw, 27px); margin: 20px auto 30px; }
+  .install { font-size: 15px; padding: 5px 6px 5px 18px; }
+  .install .copy { margin-left: 17px; }
+  .read-docs { font-size: 22px; margin-top: 19px; }
+  .computer { left: 8%; top: 5%; width: min(23%, 105px); }
+  .plane { right: 7%; top: 3%; width: min(23%, 115px); }
+  .mug { right: 10%; bottom: 9%; width: min(19%, 94px); }
+  .doodles .code { left: 12%; bottom: 14%; width: 14%; }
+  .spark { left: 10%; top: 67%; width: 6%; }
+  .twinkle { right: 10%; bottom: 31%; width: 4%; }
+  .scroll { bottom: 3%; }
+  .scroll svg { width: 25px; }
+}
