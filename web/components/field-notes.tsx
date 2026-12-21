@@ -1,7 +1,8 @@
 import { ArrowUpRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { repo } from "./navigation";
-import { projects, reports, resolved, runs } from "./benchmark-data";
+import { BenchmarkChart } from "./benchmark-chart";
+import { projects, reports, runs } from "./benchmark-data";
 
 function Benchmarks() {
   return (
@@ -24,18 +25,7 @@ function Benchmarks() {
         SymPy alongside Django and pytest. The scikit-learn patch failed grading,
         and Sphinx hit the cost threshold before submission.
       </p>
-      <table>
-        <caption>December 2026 · Totals across five attempts per run</caption>
-        <thead><tr><th>Model</th><th>Resolved</th><th>Tool calls</th><th>Model cost</th></tr></thead>
-        <tbody>
-          {runs.map(run => (
-            <tr key={run.date}>
-              <th scope="row">{run.model} <small>{run.date}</small></th>
-              <td>{resolved(run)} / {projects.length}</td><td>{run.calls}</td><td>${run.cost.toFixed(4)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <BenchmarkChart />
       <details>
         <summary>See each issue <Plus size={20} /></summary>
         <table className="issue-list">
