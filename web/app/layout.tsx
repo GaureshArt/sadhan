@@ -1,3 +1,4 @@
+import { site } from "./site";
 import type { Metadata } from "next";
 import "@fontsource/cherry-bomb-one/latin-400.css";
 import "@fontsource/gaegu/latin-400.css";
@@ -7,8 +8,10 @@ import "./globals.css";
 import { Header, Footer } from "@/components/navigation";
 
 export const metadata: Metadata = {
-  title: { default: "Sadhan — An open-source AI coding harness", template: "%s · Sadhan" },
-  description: "Work with a coding agent in your Linux terminal. Bring your own model, inspect edits, run tools, and resume tasks in Sadhan.",
+  metadataBase: site,
+  applicationName: "Sadhan",
+  title: "Sadhan",
+  robots: { index: true, follow: true, googleBot: { "max-image-preview": "large" } },
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {

@@ -1,8 +1,11 @@
+import { description, pageMetadata } from "./site";
 import { FieldNotes } from "@/components/field-notes";
 import Link from "next/link";
 import { CopyButton } from "@/components/copy-button";
 import { Doodles } from "@/components/doodles";
 import "./home.css";
+
+export const metadata = pageMetadata("/", "Sadhan — Open-source AI coding harness for Linux", description);
 
 const install = "pip install sadhan";
 
