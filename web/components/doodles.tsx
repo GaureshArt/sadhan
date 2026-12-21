@@ -28,13 +28,35 @@ function Computer() {
   );
 }
 
-function Plane() {
+function Saucer() {
   return (
-    <svg className="plane" viewBox="0 0 215 175">
-      <path strokeWidth="2.5" strokeDasharray="6 9" d="M7 164C72 173 123 104 75 105C31 106 96 193 152 81"/>
-      <path fill="var(--paper)" d="M94 44Q155 20 208 8L180 85L152 63L138 78L135 55Z"/>
-      <path fill="var(--accent)" d="M135 55L208 8L147 59L138 78Z"/>
-      <path d="M148 59L153 64M107 64L93 72M118 75L109 85"/>
+    <svg className="saucer" viewBox="0 0 204 205">
+      <path strokeWidth="2.8" strokeDasharray="6 9" d="M5 143C77 168 76 67 38 89C18 104 77 133 74 62"/>
+      <g transform="rotate(14 118 69)">
+        <path fill="var(--lilac)" strokeDasharray="5 8" strokeWidth="2" d="M98 92L65 190Q122 204 175 184L141 92Z"/>
+        <path fill="currentColor" d="M56 84C67 118 168 117 183 84Z"/>
+        <path fill="var(--accent)" d="M42 76C45 44 188 44 197 74C206 103 43 111 42 76Z"/>
+        <path fill="white" d="M73 69C74 -5 165 1 168 67Q128 89 73 69Z"/>
+        <path d="M85 50Q87 38 98 31" strokeWidth="5" stroke="var(--lilac)"/>
+        <path d="M122 45L130 27"/>
+        <circle cx="131" cy="25" r="5" fill="var(--pink)"/>
+        <path fill="var(--lime)" d="M91 75Q92 37 121 39Q151 41 151 74Q123 81 91 75Z"/>
+        <path d="M101 53q10 0 13 12q-12 1-13-12Zm38-1q-9 1-13 13q11 0 13-13Z" fill="currentColor"/>
+        <path d="M117 69q3 4 6-1" strokeWidth="2"/>
+        <g fill="var(--pink)" strokeWidth="2.5">
+          <ellipse cx="61" cy="78" rx="7" ry="5"/>
+          <ellipse cx="90" cy="86" rx="7" ry="5"/>
+          <ellipse cx="121" cy="89" rx="7" ry="5"/>
+          <ellipse cx="153" cy="85" rx="7" ry="5"/>
+          <ellipse cx="181" cy="77" rx="7" ry="5"/>
+        </g>
+        <path d="M105 116L100 127M142 114L150 134M96 169L93 179" />
+        <g transform="rotate(-29 121 151)">
+          <path fill="var(--pink)" d="M119 140Q116 123 101 128Q90 133 93 146Q96 158 118 172Q149 153 146 139Q141 114 119 140Z"/>
+          <path d="M101 141Q101 136 106 136" stroke="white"/>
+        </g>
+      </g>
+      <path d="M29 23Q30 41 46 44Q31 46 28 62Q26 48 11 44Q27 41 29 23Z" fill="var(--lime)"/>
     </svg>
   );
 }
@@ -57,7 +79,7 @@ export function Doodles() {
   return (
     <div className="doodles" aria-hidden="true">
       <Computer />
-      <Plane />
+      <Saucer />
       <Mug />
       <svg className="code" viewBox="0 0 118 74" strokeWidth="6">
         <path d="M34 16Q22 23 6 36L31 56M75 5Q59 35 45 69M91 19L111 41L85 56"/>
