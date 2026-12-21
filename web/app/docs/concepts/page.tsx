@@ -14,7 +14,7 @@ export default function Concepts() {
         <li>The model replies with an answer or asks for tools. A single step can request several calls.</li>
         <li>Hooks check each call before execution. The agent feeds the results back to the model until it answers, reaches a limit or you cancel.</li>
       </ol>
-      <p>Events carry streaming text, tool activity and committed messages to the interface and session recorder. You can inspect an edit or <Link href="/docs/prompts/">steer the active run</Link> while it works.</p>
+      <p>Events carry streaming text, tool activity and committed messages to the interface and session recorder. You can inspect an edit or <Link href="/docs/steering/">steer the active run</Link> while it works.</p>
       <h2>What lives in a project?</h2>
       <p>The directory where you start Sadhan determines its files, saved sessions and project skills. A conversation can span multiple runs. The model sees the history that fits its context window, with earlier turns summarized when needed.</p>
       <p>The agent’s Bash shell remembers its working directory and exported variables across tool calls. Restarting Sadhan opens a new shell, even when you <Link href="/docs/sessions/">resume a session</Link>.</p>
