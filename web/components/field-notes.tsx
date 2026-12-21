@@ -2,21 +2,7 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { repo } from "./navigation";
 
-// Same five scheduled SWE-bench Lite issues, $0.10 threshold per issue.
-// Source: benchmarks/swebench/run-history.md, Dec 10–13, 2026.
-const runs = [
-  ["Claude Sonnet 5.5", "Dec 10", "2 / 5", "22", "$0.2569"],
-  ["DeepSeek V4.1 Flash", "Dec 11", "2 / 5", "178", "$0.0446"],
-  ["DeepSeek V4.1 Flash", "Dec 13", "4 / 5", "265", "$0.0632"],
-];
-
-const issues = [
-  ["Django", "Resolved", "Interrupted", "Step limit"],
-  ["scikit-learn", "Failed", "Step limit", "Resolved"],
-  ["Sphinx", "Cost limit", "Failed", "Resolved"],
-  ["pytest", "Resolved", "Resolved", "Resolved"],
-  ["SymPy", "HTTP 402", "Resolved", "Resolved"],
-];
+import { projects, resolved, runs } from "./benchmark-data";
 
 function Benchmarks() {
   return (
@@ -34,14 +20,19 @@ function Benchmarks() {
         clearer and let the model correct a malformed reply. On the same issues,
         DeepSeek resolved four. The extra work showed up in the tool count.
       </p>
+      <p>
+        On December 19, Sonnet resolved three issues in 28 tool calls. It fixed
+        SymPy alongside Django and pytest. The scikit-learn patch failed grading,
+        and Sphinx hit the cost threshold before submission.
+      </p>
       <table>
         <caption>December 2026 · Totals across five attempts per run</caption>
         <thead><tr><th>Model</th><th>Resolved</th><th>Tool calls</th><th>Model cost</th></tr></thead>
         <tbody>
-          {runs.map(([model, date, resolved, calls, cost]) => (
-            <tr key={date}>
-              <th scope="row">{model} <small>{date}</small></th>
-              <td>{resolved}</td><td>{calls}</td><td>{cost}</td>
+          {runs.map(run => (
+            <tr key={run.date}>
+              <th scope="row">{run.model} <small>{run.date}</small></th>
+              <td>{resolved(run)} / {projects.length}</td><td>{run.calls}</td><td>${run.cost.toFixed(4)}</td>
             </tr>
           ))}
         </tbody>
@@ -49,12 +40,12 @@ function Benchmarks() {
       <details>
         <summary>See each issue <Plus size={20} /></summary>
         <table>
-          <thead><tr><th>Project</th><th>Dec 10</th><th>Dec 11</th><th>Dec 13</th></tr></thead>
+          <thead><tr><th>Project</th>{runs.map(run => <th key={run.date}>{run.date}</th>)}</tr></thead>
           <tbody>
-            {issues.map(([project, ...outcomes]) => (
+            {projects.map(project => (
               <tr key={project}>
                 <th scope="row">{project}</th>
-                {outcomes.map((outcome, i) => <td key={i}>{outcome}</td>)}
+                {runs.map(run => <td key={run.date}>{run.outcomes[project]}</td>)}
               </tr>
             ))}
           </tbody>
@@ -64,7 +55,9 @@ function Benchmarks() {
       <p className="caveat">
         This small pilot reused development tasks and changed four things at once.
         It can’t predict a full-suite score or isolate which change helped.
-        Costs include recorded model spend on incomplete attempts and exclude compute and grading.
+        Each total includes recorded model spend on incomplete attempts in that batch.
+        The December 19 run capped output at 4,096 tokens per response. Its cost
+        excludes earlier retries. Compute and grading are excluded throughout.
       </p>
     </article>
   );
@@ -100,7 +93,7 @@ export function FieldNotes() {
         <div className="kicker">03 / Development</div>
         <h2>Still in alpha</h2>
         <p>
-          In the last Django attempt, the example finally worked at step 45.
+          In DeepSeek’s December 13 Django attempt, the example finally worked at step 45.
           A wider test run still showed three errors when the agent hit its
           limit. That’s why we track what happens after the first passing check.
         </p>

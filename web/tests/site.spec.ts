@@ -60,3 +60,10 @@ test("Ctrl+K opens the topic filter and selects a previous query", async ({ page
   await page.keyboard.type("ollama");
   await expect(input).toHaveValue("ollama");
 });
+
+test("Sonnet rerun reports three resolutions and one ungraded attempt", async ({ page }) => {
+  await page.goto("/#benchmarks");
+  await expect(page.getByRole("row", { name: /Claude Sonnet 5.5 Dec 19/ })).toContainText("3 / 5");
+  await page.getByText("See each issue").click();
+  await expect(page.getByRole("row", { name: /Sphinx/ }).getByRole("cell").last()).toHaveText("Cost limit");
+});
