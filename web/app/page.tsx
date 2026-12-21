@@ -1,3 +1,4 @@
+import { FieldNotes } from "@/components/field-notes";
 import Link from "next/link";
 import { CopyButton } from "@/components/copy-button";
 import { Doodles } from "@/components/doodles";
@@ -36,6 +37,7 @@ export default function Home() {
           </svg>
         </a>
       </section>
+      <FieldNotes />
     </main>
   );
 }

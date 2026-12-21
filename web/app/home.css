@@ -75,3 +75,42 @@
   .scroll { bottom: 3%; }
   .scroll svg { width: 25px; }
 }
+
+.notes { width: min(89%, 746px); margin: 0 auto 100px; }
+.notes > * { padding-top: clamp(58px, 7vw, 94px); }
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font: 600 13px var(--mono);
+  text-transform: uppercase;
+  color: #ad3f0d;
+  letter-spacing: .065em;
+}
+.kicker::after { content: ""; height: 1px; background: var(--line); flex: 1; }
+.notes h2 { margin: 18px 0 24px; font-size: clamp(36px, 4.3vw, 56px); letter-spacing: -.022em; }
+.notes p { font-size: clamp(21px, 2vw, 25px); margin: 0 0 .8em; }
+.notes article > .text-link { border-bottom: 2px solid var(--orange); }
+.notes table { width: 100%; border-collapse: collapse; }
+.notes caption { color: var(--muted); text-align: left; font-size: 19px; padding: 10px 0; }
+.notes td, .notes th { text-align: right; border-bottom: 1px solid var(--line); padding: 14px 4px; }
+.notes th:first-child { text-align: left; }
+.notes td { font: 500 16px var(--mono); }
+.notes small { font-weight: 400; color: var(--muted); white-space: nowrap; }
+.notes details { border-bottom: 1px solid var(--line); }
+.notes summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; padding: 16px 4px; font-weight: bold; }
+.notes summary:hover { color: #ad3f0d; }
+.notes details[open] svg { transform: rotate(45deg); }
+.notes details td { font: 400 20px "Gaegu", sans-serif; }
+.notes details p, .notes .caveat { color: var(--muted); font-size: 20px; margin-top: 18px; }
+.shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; }
+.shortcuts a { padding: 14px 0; border-bottom: 1px solid var(--line); justify-content: space-between; }
+@media (max-width: 640px) {
+  .notes th { font-size: 18px; line-height: 1.05; }
+  .notes small { display: block; }
+  .notes td, .notes th { padding: 12px 2px; }
+  .notes td { font-size: 13px; white-space: nowrap; }
+  .notes details td { font-size: clamp(14px, 4.2vw, 18px); white-space: normal; }
+  .notes details th { font-size: 16px; }
+  .shortcuts { grid-template-columns: 1fr; }
+}
