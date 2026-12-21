@@ -10,7 +10,7 @@
   font: 600 12px/1.5 var(--mono);
   text-transform: uppercase;
   letter-spacing: .07em;
-  color: #aa3e0c;
+  color: var(--link);
 }
 .sidebar { position: sticky; top: 24px; max-height: calc(100svh - 48px); overflow: auto; padding: 4px 10px 6px 4px; }
 .sidebar nav { display: block; font-size: 20px; line-height: 1.25; }
@@ -19,15 +19,15 @@
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  border: 1px solid #ccc4b5;
+  border: 1px solid #c8c3df;
   border-radius: 10px;
 }
-.sidebar label:focus-within { border-color: #aa3e0c; }
+.sidebar label:focus-within { border-color: var(--link); }
 .sidebar input { border: 0; background: transparent; min-width: 0; width: 100%; outline: none; font-size: 20px; }
 .sidebar input::placeholder { color: var(--muted); }
 .sidebar .group { margin: 24px 0 6px 12px; color: var(--muted); }
 .sidebar a { display: block; padding: 6px 12px; border-radius: 8px; }
-.sidebar a[aria-current] { background: #ffe2c8; color: #8a320a; }
+.sidebar a[aria-current] { background: var(--lilac); color: var(--ink); }
 .sidebar p { padding: 20px 8px; }
 .sidebar p button { text-decoration: underline; }
 .topics-toggle { display: none; }
@@ -37,14 +37,14 @@
 .guide :is(p, ol, ul, dl) { margin: 0 0 .8em; }
 .guide :is(ol, ul) { padding-left: 1.2em; }
 .guide li { margin-top: .45em; }
-.guide li::marker { color: #ad3f0d; font-weight: bold; }
-.guide article :is(p, li, dd) a { font-weight: 700; text-decoration: underline 2px var(--orange); text-underline-offset: 4px; }
-.guide article a:hover { color: #ad3f0d; }
+.guide li::marker { color: var(--link); font-weight: bold; }
+.guide article :is(p, li, dd) a { font-weight: 700; text-decoration: underline 2px var(--accent); text-underline-offset: 4px; }
+.guide article a:hover { color: var(--link); }
 .guide article nav { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 20px; }
 .guide article nav a { display: flex; align-items: center; gap: 10px; }
 .guide article nav svg { flex: none; }
 .guide article nav a:last-child:not(:first-child), .guide article nav a:first-child:last-child:has(svg:last-child) { margin-left: auto; text-align: right; }
-.guide code { font-size: .68em; border-radius: 5px; background: #f1ebdf; padding: .09em .28em; }
+.guide code { font-size: .68em; border-radius: 5px; background: #ebe9f8; padding: .09em .28em; }
 .example {
   background: var(--ink);
   border-radius: 13px;

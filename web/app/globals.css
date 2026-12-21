@@ -1,9 +1,13 @@
 :root {
-  --paper: #fffbf3;
-  --ink: #211f1c;
-  --orange: #ff7739;
-  --muted: #645f59;
-  --line: #dbd5c9;
+  --paper: #f7f7ff;
+  --ink: #1f1b46;
+  --accent: #8366ff;
+  --link: #5338bb;
+  --lime: #c1f965;
+  --pink: #ff88c6;
+  --lilac: #e4deff;
+  --muted: #595677;
+  --line: #d8d5e9;
   --display: "Cherry Bomb One", system-ui, sans-serif;
   --mono: "Geist Mono Variable", monospace;
   --header: 104px;
@@ -16,11 +20,11 @@ body {
   font: 400 22px/1.42 "Gaegu", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-::selection { background: #ffcf9f; color: #161513; }
+::selection { background: var(--lime); color: var(--ink); }
 a { color: inherit; text-decoration: none; }
 button, input { font: inherit; color: inherit; }
 button { border: none; background: none; padding: 0; cursor: pointer; }
-:focus-visible { outline: 3px solid #bd440c; outline-offset: 4px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 4px; }
 code, pre { font-family: var(--mono); }
 h1, h2, .brand { font-family: var(--display); font-weight: 400; line-height: 1.15; }
 .wrap { width: min(88%, 1260px); margin-inline: auto; }
@@ -35,7 +39,7 @@ h1, h2, .brand { font-family: var(--display); font-weight: 400; line-height: 1.1
 .brand { font-size: 32px; gap: 10px; letter-spacing: -.02em; padding-bottom: 5px; }
 .brand img { transform: translateY(4px) rotate(-6deg); }
 nav { gap: clamp(22px, 3vw, 46px); font-size: 22px; font-weight: 700; }
-nav a:hover, .text-link:hover { color: #be450d; }
+nav a:hover, .text-link:hover { color: var(--link); }
 .github {
   background: var(--ink);
   color: var(--paper);
@@ -44,7 +48,7 @@ nav a:hover, .text-link:hover { color: #be450d; }
   font-size: 20px;
   padding: 8px 18px;
 }
-.github:hover { background: var(--orange); color: var(--ink); }
+.github:hover { background: var(--lime); color: var(--ink); }
 footer { padding-block: 38px; border-top: 1px solid var(--line); }
 footer nav { font-size: 19px; flex-wrap: wrap; justify-content: center; }
 .text-link { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
@@ -75,9 +79,9 @@ footer nav { font-size: 19px; flex-wrap: wrap; justify-content: center; }
   height: 44px;
   border-radius: 9px;
   flex: none;
-  color: #fff9ed;
+  color: var(--paper);
 }
-.copy:hover, .copy:focus-visible { background: #403d38; color: var(--orange); }
+.copy:hover, .copy:focus-visible { background: #3d3765; color: var(--lime); }
 .copy span { position: absolute; }
 .copy span:not(:empty) {
   bottom: calc(100% + 6px);
@@ -94,4 +98,4 @@ footer nav { font-size: 19px; flex-wrap: wrap; justify-content: center; }
 .missing { text-align: center; min-height: 65vh; padding: 14vh 0 80px; }
 .missing h1 { font-size: clamp(44px, 6vw, 88px); }
 .missing p { margin: 26px 0; }
-.missing p a { text-decoration: underline 2px var(--orange); text-underline-offset: 4px; }
+.missing p a { text-decoration: underline 2px var(--accent); text-underline-offset: 4px; }

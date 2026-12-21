@@ -9,10 +9,11 @@
 .intro h1 {
   position: relative;
   font-size: clamp(96px, 11.6vw, 186px);
+  text-shadow: .024em .032em 0 #c4b6ff;
   letter-spacing: -.035em;
   line-height: 1;
 }
-.intro h1 svg { position: absolute; right: -.36em; top: .06em; width: .4em; fill: var(--orange); }
+.intro h1 svg { position: absolute; right: -.36em; top: .06em; width: .4em; fill: var(--accent); }
 .intro p { font-size: clamp(27px, 2.38vw, 38px); line-height: 1.06; margin: 28px auto 38px; letter-spacing: -.035em; }
 .intro p span { position: relative; display: inline-block; }
 .intro p svg { position: absolute; left: -3%; bottom: -.09em; width: 108%; }
@@ -22,12 +23,12 @@
   padding: 10px 11px 10px 24px;
   font: 450 18px/1.4 var(--mono);
   letter-spacing: -.015em;
-  color: #fffaf1;
+  color: var(--paper);
   border-radius: 15px;
   background: var(--ink);
-  box-shadow: 0 4px 0 #211f1c20;
+  box-shadow: 3px 4px 0 var(--accent);
 }
-.install > span { color: var(--orange); margin-right: 13px; font-weight: 600; }
+.install > span { color: var(--lime); margin-right: 13px; font-weight: 600; }
 .install .copy { margin-left: 29px; }
 .read-docs { font-size: 24px; margin-top: 24px; gap: 10px; }
 .read-docs svg, .intro p svg, .scroll svg, .doodles svg {
@@ -37,7 +38,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.intro p svg { stroke: var(--orange); stroke-width: 3.6; }
+.intro p svg { stroke: var(--accent); stroke-width: 3.6; }
 .scroll { position: absolute; bottom: 4%; line-height: 0; padding: 8px 16px; }
 .scroll:hover { transform: translateY(5px); }
 .doodles {
@@ -84,13 +85,13 @@
   gap: 18px;
   font: 600 13px var(--mono);
   text-transform: uppercase;
-  color: #ad3f0d;
+  color: var(--link);
   letter-spacing: .065em;
 }
 .kicker::after { content: ""; height: 1px; background: var(--line); flex: 1; }
 .notes h2 { margin: 18px 0 24px; font-size: clamp(36px, 4.3vw, 56px); letter-spacing: -.022em; }
 .notes p { font-size: clamp(21px, 2vw, 25px); margin: 0 0 .8em; }
-.notes article > .text-link { border-bottom: 2px solid var(--orange); }
+.notes article > .text-link { border-bottom: 2px solid var(--accent); }
 .notes table { width: 100%; border-collapse: collapse; }
 .notes caption { color: var(--muted); text-align: left; font-size: 19px; padding: 10px 0; }
 .notes td, .notes th { text-align: right; border-bottom: 1px solid var(--line); padding: 14px 4px; }
@@ -99,7 +100,7 @@
 .notes small { font-weight: 400; color: var(--muted); white-space: nowrap; }
 .notes details { border-bottom: 1px solid var(--line); }
 .notes summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; padding: 16px 4px; font-weight: bold; }
-.notes summary:hover { color: #ad3f0d; }
+.notes summary:hover { color: var(--link); }
 .notes details[open] summary svg { transform: rotate(45deg); }
 .notes details td { font: 400 20px "Gaegu", sans-serif; }
 .notes details p, .notes .caveat { color: var(--muted); font-size: 20px; margin-top: 18px; }
@@ -129,7 +130,7 @@
 .issue-list th span { display: block; font-size: 19px; line-height: 1.2; font-weight: 400; }
 .issue-list a { text-decoration: underline; text-underline-offset: 3px; }
 .issue-list a:last-child { font: 500 13px var(--mono); color: var(--muted); }
-.issue-list a:hover { color: #ad3f0d; }
+.issue-list a:hover { color: var(--link); }
 .issue-list td small { display: none; }
 @media (max-width: 700px) {
   .issue-list thead { display: none; }
