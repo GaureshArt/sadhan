@@ -21,7 +21,7 @@ function Benchmarks() {
         DeepSeek resolved four. The extra work showed up in the tool count.
       </p>
       <p>
-        On December 19, Sonnet resolved three issues in 28 tool calls. It fixed
+        On its second attempt, Sonnet resolved three issues in 28 tool calls. It fixed
         SymPy alongside Django and pytest. The scikit-learn patch failed grading,
         and Sphinx hit the cost threshold before submission.
       </p>
@@ -30,7 +30,7 @@ function Benchmarks() {
         <summary>See each issue <Plus size={20} /></summary>
         <table className="issue-list">
           <thead><tr><th>Original issue</th>{runs.map(run => (
-            <th key={run.date}>{run.model.split(" ")[0]}<small>{run.date}</small></th>
+            <th key={run.model + run.attempt}>{run.model.split(" ")[0]}<small>Attempt {run.attempt}</small></th>
           ))}</tr></thead>
           <tbody>
             {projects.map(project => {
@@ -43,8 +43,8 @@ function Benchmarks() {
                     <a href={`https://github.com/${repo}/pull/${pr}`}>PR #{pr}</a>
                   </th>
                   {runs.map(run => (
-                    <td key={run.date}>
-                      <small>{run.model.split(" ")[0]}<br />{run.date}</small>
+                    <td key={run.model + run.attempt}>
+                      <small>{run.model.split(" ")[0]}<br />Attempt {run.attempt}</small>
                       {run.outcomes[project]}
                     </td>
                   ))}
@@ -59,7 +59,7 @@ function Benchmarks() {
         This small pilot reused development tasks and changed four things at once.
         It can’t predict a full-suite score or isolate which change helped.
         Each total includes recorded model spend on incomplete attempts in that batch.
-        The December 19 run capped output at 4,096 tokens per response. Its cost
+        Sonnet’s second attempt capped output at 4,096 tokens per response. Its cost
         excludes earlier retries. Compute and grading are excluded throughout.
       </p>
     </article>
@@ -96,7 +96,7 @@ export function FieldNotes() {
         <div className="kicker">03 / Development</div>
         <h2>Still in alpha</h2>
         <p>
-          In DeepSeek’s December 13 Django attempt, the example finally worked at step 45.
+          During DeepSeek’s second attempt at Django, the example finally worked at step 45.
           A wider test run still showed three errors when the agent hit its
           limit. That’s why we track what happens after the first passing check.
         </p>

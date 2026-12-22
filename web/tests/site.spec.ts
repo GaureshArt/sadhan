@@ -63,14 +63,14 @@ test("Ctrl+K opens the topic filter and selects a previous query", async ({ page
 
 test("Sonnet rerun reports three resolutions and one ungraded attempt", async ({ page }) => {
   await page.goto("/#benchmarks");
-  await expect(page.getByRole("row", { name: /Claude Sonnet 5.5 Dec 19/ })).toContainText("3 / 5");
+  await expect(page.getByRole("row", { name: /Claude Sonnet 5.5 Attempt 2/ })).toContainText("3 / 5");
   await page.getByText("See each issue").click();
   await expect(page.getByRole("row", { name: /Sphinx/ }).getByRole("cell").last()).toContainText("Cost limit");
 });
 
 test("chart switches between resolutions, calls and recorded costs", async ({ page }) => {
   await page.goto("/#benchmarks");
-  const last = page.getByRole("row", { name: /Claude Sonnet 5.5 Dec 19/ });
+  const last = page.getByRole("row", { name: /Claude Sonnet 5.5 Attempt 2/ });
   await page.getByRole("button", { name: "Tool calls" }).click();
   await expect(last.getByRole("cell").last()).toHaveText("28");
   await page.getByRole("button", { name: "Model cost" }).click();

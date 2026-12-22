@@ -49,15 +49,15 @@ export function BenchmarkChart() {
         ))}
       </div>
       <table aria-live="polite">
-        <caption>December 2026 · Five scheduled issues per run</caption>
+        <caption>Five scheduled issues per attempt</caption>
         <colgroup><col /><col /><col /></colgroup>
         <thead><tr><th scope="col">Model</th><th scope="col" colSpan={2}>{measure}</th></tr></thead>
         <tbody>
           {runs.map(run => {
             const count = resolved(run);
             return (
-              <tr key={run.date} className={run.model.startsWith("Claude") ? "sonnet" : "deepseek"}>
-                <th scope="row">{run.model} <small>{run.date}</small></th>
+              <tr key={run.model + run.attempt} className={run.model.startsWith("Claude") ? "sonnet" : "deepseek"}>
+                <th scope="row">{run.model} <small>Attempt {run.attempt}</small></th>
                 <td>{measure === "Resolved" ? <Stars count={count} /> : <Bar fraction={run[field] / max} />}</td>
                 <td>{measure === "Resolved" ? count + " / " + projects.length
                   : measure === "Tool calls" ? run.calls : "$" + run.cost.toFixed(4)}</td>
