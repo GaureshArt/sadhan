@@ -9,7 +9,7 @@
 .intro h1 {
   position: relative;
   font-size: clamp(96px, 11.6vw, 186px);
-  text-shadow: .024em .032em 0 #c4b6ff;
+  text-shadow: .024em .032em 0 light-dark(#c4b6ff, #7755dc);
   letter-spacing: -.035em;
   line-height: 1;
 }
@@ -23,9 +23,9 @@
   padding: 10px 11px 10px 24px;
   font: 450 18px/1.4 var(--mono);
   letter-spacing: -.015em;
-  color: var(--paper);
+  color: #f7f7ff;
   border-radius: 15px;
-  background: var(--ink);
+  background: var(--terminal);
   box-shadow: 3px 4px 0 var(--accent);
 }
 .install > span { color: var(--lime); margin-right: 13px; font-weight: 600; }

@@ -19,7 +19,7 @@
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  border: 1px solid #c8c3df;
+  border: 1px solid var(--line);
   border-radius: 10px;
 }
 .sidebar label:focus-within { border-color: var(--link); }
@@ -44,11 +44,11 @@
 .guide article nav a { display: flex; align-items: center; gap: 10px; }
 .guide article nav svg { flex: none; }
 .guide article nav a:last-child:not(:first-child), .guide article nav a:first-child:last-child:has(svg:last-child) { margin-left: auto; text-align: right; }
-.guide code { font-size: .68em; border-radius: 5px; background: #ebe9f8; padding: .09em .28em; }
+.guide code { font-size: .68em; border-radius: 5px; background: light-dark(#ebe9f8, #322d53); padding: .09em .28em; }
 .example {
-  background: var(--ink);
+  background: var(--terminal);
   border-radius: 13px;
-  color: var(--paper);
+  color: #f7f7ff;
   display: flex;
   align-items: flex-start;
   padding: 9px;
