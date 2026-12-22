@@ -7,35 +7,63 @@ type Run = {
   model: "Claude Sonnet 5.5" | "DeepSeek V4.1 Flash";
   attempt: 1 | 2;
   calls: number;
-  cost: number;
-  outcomes: Record<typeof projects[number], Outcome>;
+  issues: Record<typeof projects[number], { outcome: Outcome; cost: number; steps: number }>;
 };
 
-export const runs: Run[] = [
+const batches: Run[] = [
   // sonnet-lite5-10cent-20261210-231457
   {
-    model: "Claude Sonnet 5.5", attempt: 1, calls: 22, cost: 0.256946,
-    outcomes: { Django: "Resolved", "scikit-learn": "Failed", Sphinx: "Cost limit", pytest: "Resolved", SymPy: "HTTP 402" },
+    model: "Claude Sonnet 5.5", attempt: 1, calls: 22,
+    issues: {
+      Django: { outcome: "Resolved", cost: 0.067506, steps: 6 },
+      "scikit-learn": { outcome: "Failed", cost: 0.039348, steps: 4 },
+      Sphinx: { outcome: "Cost limit", cost: 0.10782, steps: 9 },
+      pytest: { outcome: "Resolved", cost: 0.026668, steps: 4 },
+      SymPy: { outcome: "HTTP 402", cost: 0.015604, steps: 3 },
+    },
   },
   // sonnet55-retry3, max_output_tokens=4096. Excludes previous retry batches.
   {
-    model: "Claude Sonnet 5.5", attempt: 2, calls: 28, cost: 0.372616,
-    outcomes: { Django: "Resolved", "scikit-learn": "Failed", Sphinx: "Cost limit", pytest: "Resolved", SymPy: "Resolved" },
+    model: "Claude Sonnet 5.5", attempt: 2, calls: 28,
+    issues: {
+      Django: { outcome: "Resolved", cost: 0.1106, steps: 8 },
+      "scikit-learn": { outcome: "Failed", cost: 0.053652, steps: 5 },
+      Sphinx: { outcome: "Cost limit", cost: 0.101338, steps: 8 },
+      pytest: { outcome: "Resolved", cost: 0.02713, steps: 4 },
+      SymPy: { outcome: "Resolved", cost: 0.079896, steps: 6 },
+    },
   },
   // deepseek-lite5-10cent-20261211-194316
   {
-    model: "DeepSeek V4.1 Flash", attempt: 1, calls: 178, cost: 0.0445771,
-    outcomes: { Django: "Interrupted", "scikit-learn": "Step limit", Sphinx: "Failed", pytest: "Resolved", SymPy: "Resolved" },
+    model: "DeepSeek V4.1 Flash", attempt: 1, calls: 178,
+    issues: {
+      Django: { outcome: "Interrupted", cost: 0.002459798, steps: 8 },
+      "scikit-learn": { outcome: "Step limit", cost: 0.01741305, steps: 50 },
+      Sphinx: { outcome: "Failed", cost: 0.009938944, steps: 22 },
+      pytest: { outcome: "Resolved", cost: 0.006517746, steps: 29 },
+      SymPy: { outcome: "Resolved", cost: 0.008247562, steps: 30 },
+    },
   },
   // deepseek-harness-v2-20261213-113537
   {
-    model: "DeepSeek V4.1 Flash", attempt: 2, calls: 265, cost: 0.063238,
-    outcomes: { Django: "Step limit", "scikit-learn": "Resolved", Sphinx: "Resolved", pytest: "Resolved", SymPy: "Resolved" },
+    model: "DeepSeek V4.1 Flash", attempt: 2, calls: 265,
+    issues: {
+      Django: { outcome: "Step limit", cost: 0.022674696, steps: 50 },
+      "scikit-learn": { outcome: "Resolved", cost: 0.00516784, steps: 23 },
+      Sphinx: { outcome: "Resolved", cost: 0.011822404, steps: 38 },
+      pytest: { outcome: "Resolved", cost: 0.010515007, steps: 45 },
+      SymPy: { outcome: "Resolved", cost: 0.013058314, steps: 43 },
+    },
   },
 ];
 
+export const runs = batches.map(run => ({
+  ...run,
+  cost: projects.reduce((sum, project) => sum + run.issues[project].cost, 0),
+}));
+
 export function resolved(run: Run) {
-  return projects.filter(project => run.outcomes[project] === "Resolved").length;
+  return projects.filter(project => run.issues[project].outcome === "Resolved").length;
 }
 
 // SWE-bench instance numbers refer to the fixing PR, not the reported issue.

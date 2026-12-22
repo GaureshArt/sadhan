@@ -45,7 +45,7 @@ function Benchmarks() {
                   {runs.map(run => (
                     <td key={run.model + run.attempt}>
                       <small>{run.model.split(" ")[0]}<br />Attempt {run.attempt}</small>
-                      {run.outcomes[project]}
+                      {run.issues[project].outcome}
                     </td>
                   ))}
                 </tr>
