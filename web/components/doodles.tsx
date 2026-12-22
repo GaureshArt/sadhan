@@ -41,8 +41,8 @@ function Saucer() {
         <path d="M122 45L130 27"/>
         <circle cx="131" cy="25" r="5" fill="var(--pink)"/>
         <path fill="var(--lime)" d="M91 75Q92 37 121 39Q151 41 151 74Q123 81 91 75Z"/>
-        <path d="M101 53q10 0 13 12q-12 1-13-12Zm38-1q-9 1-13 13q11 0 13-13Z" fill="currentColor"/>
-        <path d="M117 69q3 4 6-1" strokeWidth="2"/>
+        <path d="M101 53q10 0 13 12q-12 1-13-12Zm38-1q-9 1-13 13q11 0 13-13Z" fill="#1f1b46" stroke="#1f1b46"/>
+        <path stroke="#1f1b46" d="M117 69q3 4 6-1" strokeWidth="2"/>
         <g fill="var(--pink)" strokeWidth="2.5">
           <ellipse cx="61" cy="78" rx="7" ry="5"/>
           <ellipse cx="90" cy="86" rx="7" ry="5"/>
@@ -67,8 +67,8 @@ function Planet() {
       <path fill="var(--lime)" d="M161 85C136 136 62 147 14 122C-7 112 14 78 81 55Q111 48 130 46Z"/>
       <path fill="var(--pink)" d="M40 85C34 38 72 12 110 20C155 28 172 83 145 116C122 147 52 147 40 85Z"/>
       <path d="M59 52Q67 37 82 35M90 32L93 32" stroke="white" strokeWidth="6"/>
-      <ellipse cx="83" cy="66" rx="5.5" ry="11" fill="currentColor" transform="rotate(-13 83 66)"/>
-      <path d="M103 63L114 55M103 63L117 64M86 83Q100 90 108 76" strokeWidth="5"/>
+      <ellipse cx="83" cy="66" rx="5.5" ry="11" fill="#1f1b46" stroke="#1f1b46" transform="rotate(-13 83 66)"/>
+      <path stroke="#1f1b46" d="M103 63L114 55M103 63L117 64M86 83Q100 90 108 76" strokeWidth="5"/>
       <path fill="var(--lime)" d="M39 79C-12 123 54 115 109 95Q196 61 141 45L135 38C243 27 151 113 68 126Q15 135 6 116Q-3 97 40 69Z"/>
       <path d="M151 87L160 81M175 49Q193 67 121 102" strokeWidth="2"/>
       <path d="M21 9Q23 25 38 28Q23 30 20 47Q18 31 4 28Q18 25 21 9Z" fill="var(--accent)"/>
