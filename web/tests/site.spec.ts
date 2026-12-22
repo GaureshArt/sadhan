@@ -65,7 +65,7 @@ test("Sonnet rerun reports three resolutions and one ungraded attempt", async ({
   await page.goto("/#benchmarks");
   await expect(page.getByRole("row", { name: /Claude Sonnet 5.5 Attempt 2/ })).toContainText("3 / 5");
   await page.getByText("See each issue").click();
-  await expect(page.getByRole("row", { name: /Sphinx/ }).getByRole("cell").last()).toContainText("Cost limit");
+  await expect(page.getByRole("row", { name: /Sphinx/ }).getByRole("cell").nth(1)).toContainText("Cost limit");
 });
 
 test("chart switches between resolutions, calls and recorded costs", async ({ page }) => {
@@ -87,4 +87,12 @@ test("docs filter finds prose and commands outside the topic labels", async ({ p
   await expect(results).toHaveText("Images & vision");
   await input.fill("site:docs.python.org");
   await expect(results).toHaveText("Web tools");
+});
+
+test("benchmark rows keep both attempts for each model together", async ({ page }) => {
+  await page.goto("/#benchmarks");
+  await expect(page.locator(".chart tbody th")).toHaveText([
+    "Claude Sonnet 5.5 Attempt 1", "Claude Sonnet 5.5 Attempt 2",
+    "DeepSeek V4.1 Flash Attempt 1", "DeepSeek V4.1 Flash Attempt 2",
+  ]);
 });

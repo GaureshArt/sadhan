@@ -17,6 +17,11 @@ export const runs: Run[] = [
     model: "Claude Sonnet 5.5", attempt: 1, calls: 22, cost: 0.256946,
     outcomes: { Django: "Resolved", "scikit-learn": "Failed", Sphinx: "Cost limit", pytest: "Resolved", SymPy: "HTTP 402" },
   },
+  // sonnet55-retry3, max_output_tokens=4096. Excludes previous retry batches.
+  {
+    model: "Claude Sonnet 5.5", attempt: 2, calls: 28, cost: 0.372616,
+    outcomes: { Django: "Resolved", "scikit-learn": "Failed", Sphinx: "Cost limit", pytest: "Resolved", SymPy: "Resolved" },
+  },
   // deepseek-lite5-10cent-20261211-194316
   {
     model: "DeepSeek V4.1 Flash", attempt: 1, calls: 178, cost: 0.0445771,
@@ -26,11 +31,6 @@ export const runs: Run[] = [
   {
     model: "DeepSeek V4.1 Flash", attempt: 2, calls: 265, cost: 0.063238,
     outcomes: { Django: "Step limit", "scikit-learn": "Resolved", Sphinx: "Resolved", pytest: "Resolved", SymPy: "Resolved" },
-  },
-  // sonnet55-retry3, max_output_tokens=4096. Excludes previous retry batches.
-  {
-    model: "Claude Sonnet 5.5", attempt: 2, calls: 28, cost: 0.372616,
-    outcomes: { Django: "Resolved", "scikit-learn": "Failed", Sphinx: "Cost limit", pytest: "Resolved", SymPy: "Resolved" },
   },
 ];
 

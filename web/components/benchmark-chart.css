@@ -48,3 +48,5 @@
 }
 
 .stars svg path + path { stroke: #1f1b46; }
+.chart table .sonnet + .deepseek > * { border-top: 2px dashed var(--muted); }
+.chart table th small { font-weight: bold; }
