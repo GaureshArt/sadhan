@@ -102,3 +102,31 @@ footer nav { font-size: 19px; flex-wrap: wrap; justify-content: center; }
 .missing h1 { font-size: clamp(44px, 6vw, 88px); }
 .missing p { margin: 26px 0; }
 .missing p a { text-decoration: underline 2px var(--accent); text-underline-offset: 4px; }
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--lilac);
+}
+.theme-toggle:hover { transform: rotate(-12deg); color: var(--link); }
+.theme-toggle > span { display: grid; place-items: center; }
+.theme-toggle span span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.theme-toggle .to-light { display: none; }
+@media (prefers-color-scheme: dark) {
+  .theme-toggle .to-light { display: grid; }
+  .theme-toggle .to-dark { display: none; }
+}
+html[data-theme=dark] .to-dark, html[data-theme=light] .to-light { display: none; }
+html[data-theme=dark] .to-light, html[data-theme=light] .to-dark { display: grid; }
+@media (max-width: 790px) {
+  .site-header nav { gap: 10px; }
+  .theme-toggle { width: 36px; height: 36px; }
+}
+@media (max-width: 370px) {
+  .github { font-size: 0; padding: 9px; gap: 0; }
+}
+
+html[data-theme=dark] { color-scheme: dark; }
+html[data-theme=light] { color-scheme: light; }

@@ -15,7 +15,16 @@ export const metadata: Metadata = {
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Restore the chosen palette before the first paint. */}
+        <script dangerouslySetInnerHTML={{ __html: `
+          try {
+            const theme = localStorage.getItem("sadhan-theme");
+            if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+          } catch {}
+        ` }} />
+      </head>
       <body>
         <a className="skip" href="#main">Skip to content</a>
         <Header />
