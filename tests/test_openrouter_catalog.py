@@ -3,8 +3,10 @@ from types import SimpleNamespace
 
 from sadhan import models
 from sadhan.config import Config
-from sadhan.event import EventBus
+from sadhan.event import EventBus, ModelsListed
+from sadhan.model_picker import ModelPicker
 from sadhan.provider import LiteLLMProvider
+from sadhan.tui import TerminalUI
 
 GLM = "openrouter/z-ai/glm-5.3-flash"
 
@@ -43,3 +45,26 @@ def test_offline_shortlist_and_custom_endpoint(monkeypatch):
     assert GLM in catalog and "offline" in source
     monkeypatch.setattr(models, "openrouter_rows", lambda: (_ for _ in ()).throw(AssertionError("unexpected network access")))
     assert models.available_models("openrouter/custom", "https://custom.example")[1] == "LiteLLM catalog"
+
+
+def test_picker_prioritizes_popular_and_exact_routes(tmp_path):
+    from textual.widgets import Input
+
+    active = "openrouter/test/active"
+    names = [active, "openrouter/test/aaa", GLM, GLM + "x", models.POPULAR_ROUTES[0]]
+    app = TerminalUI(tmp_path, active)
+    app.history = []
+    event = ModelsListed(models={name: ["default"] for name in names}, active=active, effort="default", source="test")
+
+    async def check():
+        async with app.run_test() as pilot:
+            app.handle(event)
+            await pilot.pause()
+            picker = app.screen
+            assert isinstance(picker, ModelPicker)
+            assert picker.names[:3] == [active, models.POPULAR_ROUTES[0], GLM]
+            picker.query_one(Input).value = "z-ai/glm-5.3-flash"
+            await pilot.pause()
+            assert picker.selected() == GLM
+
+    asyncio.run(check())

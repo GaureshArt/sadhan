@@ -9,7 +9,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 
 from .event import ModelsListed
-from .models import token_setting
+from .models import POPULAR_ROUTES, token_setting
 
 
 def provider_name(name):
@@ -113,7 +113,7 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
             text = (name if "/" in name else f"{provider}/{name}").casefold()
             if all(term in text for term in terms):
                 self.groups.setdefault(provider, []).append(name)
-                if text in terms or name.casefold() in terms:
+                if text in terms or name.casefold() in terms or text.removeprefix("openrouter/") in terms:
                     exact.add(provider)
 
         active = provider_name(self.catalog.active)
@@ -139,7 +139,10 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
 
         def rank(name):
             short = name.rsplit("/", 1)[-1].casefold()
-            return (short not in terms and name.casefold() not in terms, name != self.catalog.active, short)
+            route = name.removeprefix("openrouter/").casefold()
+            exact = short in terms or name.casefold() in terms or route in terms
+            popular = POPULAR_ROUTES.index(name) if name in POPULAR_ROUTES else len(POPULAR_ROUTES)
+            return (not exact, name != self.catalog.active, popular, short)
 
         self.names = sorted(self.groups.get(provider, []), key=rank)
         self.models.set_options(model_labels(provider, self.names, self.catalog.active))
