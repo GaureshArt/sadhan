@@ -112,3 +112,12 @@ test("issue steps include interrupted and limited runs", async ({ page }) => {
   await expect(page.locator(".issue-list tbody tr").first().locator(".issue-steps"))
     .toHaveText(["6 steps", "8 steps", "8 steps", "50 steps"]);
 });
+
+test("per-issue limits stay visible alongside the benchmark comparison", async ({ page }) => {
+  await page.goto("/#benchmarks");
+  const limits = page.getByRole("region", { name: "Limits per issue" });
+  await expect(limits.locator("dd")).toHaveText(["50", "80", "15 min", "$0.10"]);
+  await page.getByRole("button", { name: "Model cost" }).click();
+  await expect(limits).toBeVisible();
+  await checkWidth(page);
+});

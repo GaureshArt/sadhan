@@ -150,3 +150,23 @@
   .notes details .issue-list td { font-size: 18px; }
 }
 .issue-steps { display: block; margin-top: 3px; color: var(--muted); font: 700 17px "Gaegu", sans-serif; }
+
+.run-limits { margin-top: 32px; }
+.run-limits h3 { font-size: 28px; }
+.run-limits dl {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 12px 0 18px;
+  padding: 16px 0;
+  border-block: 2px dashed var(--line);
+  text-align: center;
+}
+.run-limits dl > div + div { border-left: 1px solid var(--line); }
+.run-limits dt { font-size: 19px; font-weight: 700; }
+.run-limits dd { margin: 4px 0 0; color: var(--link); font: 600 21px var(--mono); }
+.notes .run-limits p { font-size: 20px; color: var(--muted); }
+@media (max-width: 640px) {
+  .run-limits dl { grid-template-columns: repeat(2, 1fr); row-gap: 18px; }
+  .run-limits dl > div:nth-child(odd) { border-left: none; }
+  .run-limits dt { font-size: 17px; }
+}

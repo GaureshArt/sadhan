@@ -25,6 +25,26 @@ function Benchmarks() {
         SymPy alongside Django and pytest. The scikit-learn patch failed grading,
         and Sphinx hit the cost threshold before submission.
       </p>
+      <section className="run-limits" aria-labelledby="run-limits-title">
+        <h3 id="run-limits-title">Limits per issue</h3>
+        <dl>
+          <div><dt>Max steps</dt><dd>50</dd></div>
+          <div><dt>Max tool calls</dt><dd>80</dd></div>
+          <div><dt>Agent timeout</dt><dd>15 min</dd></div>
+          <div><dt>Cost threshold</dt><dd>$0.10</dd></div>
+        </dl>
+        <p>
+          Both second attempts used the runner’s default step, tool and time limits.
+          The first attempts did not record every setting. All four runs checked
+          spend before each model request, so the final response could take an
+          issue over $0.10.
+        </p>
+        <p>
+          The clock covered agent work only. Bash ran in a Docker container with
+          3 GiB of memory and no network access. Sonnet’s second attempt also
+          limited each response to 4,096 output tokens.
+        </p>
+      </section>
       <BenchmarkChart />
       <details>
         <summary>See each issue <Plus size={20} /></summary>
@@ -61,8 +81,7 @@ function Benchmarks() {
         This small pilot reused development tasks and changed four things at once.
         It can’t predict a full-suite score or isolate which change helped.
         Each total includes recorded model spend on incomplete attempts in that batch.
-        Sonnet’s second attempt capped output at 4,096 tokens per response. Its cost
-        excludes earlier retries. Compute and grading are excluded throughout.
+        Sonnet’s second attempt excludes earlier retries. Compute and grading are excluded throughout.
       </p>
     </article>
   );
