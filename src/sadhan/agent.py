@@ -7,7 +7,7 @@ from litellm.exceptions import APIConnectionError, AuthenticationError, ContextW
 from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
 from .images import MAX_IMAGES, ImageBlock
 from .mentions import file_context, filter_images, image_paths
-from .messages import Message, TextBlock, ToolResultBlock
+from .messages import TRUNCATED_RESPONSE, Message, TextBlock, ToolResultBlock
 from .progress import RunProgress
 from .state import State
 
@@ -172,15 +172,20 @@ class Agent:
                 )
             )
         reply = chat_result.message
-        if reply.response_error:
+        if error := reply.response_error:
+            retry = "Retry using structured tool calls with JSON objects, or give a concise final answer if finished."
+            if error == TRUNCATED_RESPONSE:
+                if limit := self.config.max_output_tokens:
+                    error += f" Configured --max-output-tokens is {limit}."
+                retry = (
+                    "Keep reasoning brief. Send one small structured tool call with JSON arguments. "
+                    "Split large edits across turns, or give a short final answer if finished."
+                )
             if self._corrected or self.state.step >= self.config.max_steps:
-                raise RuntimeError(reply.response_error)
+                raise RuntimeError(error)
             self._corrected = True
-            self._correction = (
-                f"{reply.response_error} No tools ran from that response. "
-                "Retry using structured tool calls with JSON objects, or give a concise final answer if finished."
-            )
-            self.bus.emit(ErrorOccurred(error=f"{reply.response_error} Requesting a correction."))
+            self._correction = f"{error} No tools ran from that response. {retry}"
+            self.bus.emit(ErrorOccurred(error=f"{error} Requesting a correction."))
             return False
         self._correction = None
         self._commit(reply)

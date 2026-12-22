@@ -15,7 +15,7 @@ from litellm import acompletion, stream_chunk_builder, token_counter
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from .images import MAX_IMAGES, ImageBlock
-from .messages import Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
+from .messages import TRUNCATED_RESPONSE, Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
 
 litellm.suppress_debug_info = True
 
@@ -165,12 +165,13 @@ class LiteLLMProvider(Provider):
         choice = response.choices[0]
         msg = choice.message
         reason = getattr(choice, "finish_reason", None)
+        if reason == "length":
+            # A cut-off tool call may also contain invalid JSON. Preserve the cause.
+            return Message(role="assistant", content=[], response_error=TRUNCATED_RESPONSE)
         blocks = response_blocks(msg)
         calls = getattr(msg, "tool_calls", None) or []
         error = None
-        if reason == "length":
-            error = "The previous response was truncated."
-        elif not calls:
+        if not calls:
             text = "".join(b.text for b in blocks if isinstance(b, TextBlock)).strip()
             if reason == "tool_calls" or re.match(r"<(?:[｜|]DSML[｜|]\s*(?:calls|invoke)|tool_call)\b", text):
                 error = "The previous tool invocation was not a structured call."

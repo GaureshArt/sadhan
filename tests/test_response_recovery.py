@@ -59,3 +59,16 @@ def test_quoted_markup_is_a_normal_answer():
 @pytest.mark.parametrize("call", [NS(id="1", function=None), write(None), write("[]")])
 def test_incomplete_calls_need_correction(call):
     assert reply(calls=[call]).message.response_error
+
+
+def test_truncation_takes_precedence_over_incomplete_json(tmp_path):
+    cut = reply(calls=[write('{"path":"a","content":"ok"}'), write('{"path":')], reason="length")
+    agent = make_agent(tmp_path, [cut, reply("done")])
+    agent.config = Config(max_output_tokens=4096)
+    assert asyncio.run(agent.run("create a")).text == "done"
+    reminder = agent.provider.chat.await_args_list[1].kwargs["messages"][-1].text
+    assert "truncated" in reminder
+    assert "--max-output-tokens is 4096" in reminder
+    assert "one small structured tool call" in reminder
+    assert not (tmp_path / "a").exists()
+    assert agent.config.max_output_tokens == 4096

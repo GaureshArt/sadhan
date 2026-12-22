@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field
 
 from .images import ImageBlock
 
+TRUNCATED_RESPONSE = "The previous response was truncated."
+
 
 class TextBlock(BaseModel):
     type: Literal["text"] = "text"
