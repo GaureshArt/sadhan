@@ -96,3 +96,11 @@ test("benchmark rows keep both attempts for each model together", async ({ page 
     "DeepSeek V4.1 Flash Attempt 1", "DeepSeek V4.1 Flash Attempt 2",
   ]);
 });
+
+test("each issue shows recorded model costs in attempt order", async ({ page }) => {
+  await page.goto("/#benchmarks");
+  await page.getByText("See each issue").click();
+  await expect(page.locator(".issue-cost")).toHaveCount(20);
+  await expect(page.locator(".issue-list tbody tr").first().locator(".issue-cost"))
+    .toHaveText(["$0.067506", "$0.110600", "$0.002460", "$0.022675"]);
+});
