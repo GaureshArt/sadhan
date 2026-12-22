@@ -39,12 +39,18 @@ def positive_limit(value):
     return value if type(value) is int and value > 0 else None
 
 
+def openrouter_rows():
+    with urlopen(OPENROUTER_BASE + "/models", timeout=4) as response:
+        rows = json.load(response)["data"]
+    if not isinstance(rows, list):
+        raise ValueError("Invalid OpenRouter catalog")
+    return rows
+
+
 @lru_cache(maxsize=1)
 def openrouter_windows():
-    with urlopen(OPENROUTER_BASE + "/models", timeout=3) as response:
-        rows = json.load(response)["data"]
     windows = {}
-    for row in rows:
+    for row in openrouter_rows():
         if not isinstance(row, dict):
             continue
         limit = positive_limit(row.get("context_length"))

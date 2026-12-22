@@ -1,12 +1,13 @@
 import asyncio
 import json
 import os
+from http.client import HTTPException
 from urllib.error import URLError
 from urllib.request import urlopen
 
 import litellm
 
-from .compaction import Compactor
+from .compaction import OPENROUTER_BASE, Compactor, openrouter_rows
 from .event import ModelChanged, ModelsListed
 from .provider import vision_supported
 
@@ -70,6 +71,62 @@ def discover_models(active, api_base):
     return dict(sorted(catalog.items())), source
 
 
+# Tool-capable entries from https://openrouter.ai/rankings, week ending 2026-12-21.
+# Use this order only for discovery. Live IDs and capabilities take precedence.
+POPULAR_ROUTES = (
+    "openrouter/deepseek/deepseek-v4.1-flash-1214",
+    "openrouter/deepseek/deepseek-v4.1-flash-1017",
+    "openrouter/deepseek/deepseek-v4.1-flash",
+    "openrouter/anthropic/claude-opus-5.5",
+    "openrouter/z-ai/glm-5.3-flash",
+    "openrouter/openai/gpt-6-luna",
+    "openrouter/tencent/hy4-flash",
+    "openrouter/moonshotai/kimi-k3.1-pro",
+    "openrouter/meta/muse-ember-1.1",
+)
+
+
+def router_catalog(rows):
+    routes = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        slug = row.get("id")
+        params = row.get("supported_parameters")
+        endpoints = row.get("endpoints", ["/api/v1/chat/completions"])
+        if not isinstance(slug, str) or not slug or not slug.isprintable() or slug.endswith(":batch"):
+            continue
+        if not isinstance(params, list) or "tools" not in params:
+            continue
+        if not isinstance(endpoints, list) or "/api/v1/chat/completions" not in endpoints:
+            continue
+        reasoning = row.get("reasoning")
+        levels = reasoning.get("supported_efforts") if isinstance(reasoning, dict) else None
+        routes[f"openrouter/{slug}"] = efforts({"reasoning_effort_levels": levels}, router_reasoning="reasoning_effort" in params)
+    return routes
+
+
+def available_models(active, api_base):
+    catalog, source = discover_models(active, api_base)
+    base = api_base or os.getenv("OPENROUTER_API_BASE") or OPENROUTER_BASE
+    if active.startswith(("ollama/", "ollama_chat/")) or base.rstrip("/") != OPENROUTER_BASE:
+        return catalog, source
+    try:
+        routes = router_catalog(openrouter_rows())
+        if not routes:
+            raise ValueError("No compatible OpenRouter models")
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+        for name in POPULAR_ROUTES:
+            catalog.setdefault(name, [DEFAULT])
+        return catalog, f"{source} · OpenRouter offline shortlist"
+
+    # Drop stale and batch-only LiteLLM routes, but never hide the current model.
+    models = {name: levels for name, levels in catalog.items() if not name.startswith("openrouter/")}
+    models.update(routes)
+    models.setdefault(active, catalog[active])
+    return dict(sorted(models.items())), f"{source} + OpenRouter ({len(routes)} tool models)"
+
+
 def token_setting(value):
     if value == "auto":
         return None
@@ -83,7 +140,7 @@ async def models_command(agent, request):
     if provider.token_defaults is None:
         provider.token_defaults = (agent.config.context_window, agent.config.max_output_tokens)
     if provider.catalog is None:
-        provider.catalog = await asyncio.to_thread(discover_models, provider.model, provider.api_base)
+        provider.catalog = await asyncio.to_thread(available_models, provider.model, provider.api_base)
     models, source = provider.catalog
     if not request:
         agent.bus.emit(ModelsListed(
