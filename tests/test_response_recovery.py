@@ -72,3 +72,14 @@ def test_truncation_takes_precedence_over_incomplete_json(tmp_path):
     assert "one small structured tool call" in reminder
     assert not (tmp_path / "a").exists()
     assert agent.config.max_output_tokens == 4096
+
+
+def test_valid_tool_call_restores_correction_for_later_truncation(tmp_path):
+    cut = reply("unfinished", reason="length")
+    valid = reply(calls=[write('{"path":"a","content":"ok"}')])
+    agent = make_agent(tmp_path, [cut, valid, cut, reply("done")])
+    assert asyncio.run(agent.run("create a")).text == "done"
+    assert (tmp_path / "a").read_text() == "ok"
+    assert agent.state.step == 4
+    assert agent.state.total_prompt_tokens == 40
+    assert all("unfinished" not in message.text for message in agent.state.messages)

@@ -181,9 +181,8 @@ class Agent:
                     "Keep reasoning brief. Send one small structured tool call with JSON arguments. "
                     "Split large edits across turns, or give a short final answer if finished."
                 )
-            if self._corrected or self.state.step >= self.config.max_steps:
+            if self._correction is not None or self.state.step >= self.config.max_steps:
                 raise RuntimeError(error)
-            self._corrected = True
             self._correction = f"{error} No tools ran from that response. {retry}"
             self.bus.emit(ErrorOccurred(error=f"{error} Requesting a correction."))
             return False
@@ -256,7 +255,6 @@ class Agent:
         self.state.step = 0
         self.state.reset_error()
         self._progress = RunProgress()
-        self._corrected = False
         self._correction = None
         self._tool_calls = 0
         self._is_step_tool_failed = False
