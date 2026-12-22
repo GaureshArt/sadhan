@@ -149,3 +149,4 @@
   .issue-list td small br { display: none; }
   .notes details .issue-list td { font-size: 18px; }
 }
+.issue-steps { display: block; margin-top: 3px; color: var(--muted); font: 700 17px "Gaegu", sans-serif; }

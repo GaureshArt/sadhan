@@ -47,6 +47,7 @@ function Benchmarks() {
                       <small>{run.model.split(" ")[0]} <br />Attempt {run.attempt}</small>
                       {run.issues[project].outcome}
                       <span className="issue-cost">${run.issues[project].cost.toFixed(6)}</span>
+                      <span className="issue-steps">{run.issues[project].steps} steps</span>
                     </td>
                   ))}
                 </tr>
