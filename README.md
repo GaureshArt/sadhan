@@ -1,14 +1,27 @@
 # Sadhan
 
-Sadhan is a terminal coding agent for Linux. Describe a task in text, attach screenshots with a vision model, or combine both in one prompt. Follow the conversation as the model reads files, proposes edits, runs Bash commands, and uses their output to decide what to do next. You can inspect tool results as they arrive and resume the conversation later.
+**An open-source coding agent for the Linux terminal.** Bring a model that can call tools, point Sadhan at a repository, and follow the work from the first file read to the final test run. You can inspect diffs, steer a task while it runs, and pick up the conversation tomorrow.
 
-**Status:** Alpha · **Runtime:** Python 3.12+ · **License:** MIT
-
-[Quick start](#quick-start) · [Images](#use-images) · [Steering](#steer-a-running-task) · [Commands](#commands) · [Models and keys](#models-and-keys) · [Architecture](#architecture) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Commands](#commands) · [Models and keys](#models-and-keys) · [Working in the terminal](#working-in-the-terminal) · [Run limits](#limit-a-run) · [Architecture](#architecture) · [Benchmarks](#benchmarks) · [Contributing](CONTRIBUTING.md)
 
 ## Quick start
 
-You need Linux, Bash, Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), and access to a model that supports tool calls. From a terminal, install Sadhan from source and open it in its own checkout for a first run.
+You'll need **Linux, Bash, Git, Python 3.12+** and a model that supports tool calls. Sadhan is in alpha. Start in a project you trust. [Bash runs with your permissions](#execution-and-trust).
+
+### Install the published release
+
+From your project directory, install [Sadhan from PyPI](https://pypi.org/project/sadhan/) in a virtual environment.
+
+```bash
+python3 -m venv ~/.venvs/sadhan
+source ~/.venvs/sadhan/bin/activate
+python -m pip install sadhan
+sadhan
+```
+
+### Install from source
+
+This guide follows `main`. Use the checkout for the latest OpenRouter picker, response recovery and token controls. The published `0.1.0a2` wheel lacks `--max-output-tokens`. Start in a fresh shell with [uv](https://docs.astral.sh/uv/getting-started/installation/) installed.
 
 ```bash
 git clone https://github.com/GaureshArt/sadhan.git
@@ -18,81 +31,15 @@ source .venv/bin/activate
 sadhan
 ```
 
-1. Type `/models`. Search for a model your account can use, press Enter, and choose credentials. The startup model is `openrouter/deepseek/deepseek-v4.1-flash-1017`.
-2. Try **“Read @pyproject.toml and explain how this project installs the sadhan command.”** Expand a tool row to inspect what the agent read.
-3. Type `/exit`, start `sadhan` again in the same directory, and choose `/resume`. Search for words from your first prompt to reopen the conversation.
+Use `sadhan --cwd /path/to/project` to work in another repository. For a command available outside the virtual environment, run `uv tool install --editable .` from the checkout.
 
-To work on another repository, run `sadhan --cwd /path/to/project`. To make the command available outside the activated environment, run `uv tool install --editable .` from the Sadhan checkout.
+### Try a first task
 
-### Write or paste a multiline prompt
+1. Type `/models`, search for a model you can access, press **Enter** and [choose credentials](#models-and-keys). You can also [run a local model](#use-a-local-model-with-ollama).
+2. In a repository with a README, try the prompt below. Expand a tool row to see what Sadhan read.
+3. Ask a follow-up, or type `/exit`. Next time you launch Sadhan in this project, `/continue` opens the latest transcript.
 
-In the terminal UI, **Enter** sends the prompt. **Ctrl+J** inserts a new line. **Shift+Enter** also works in terminals that report it separately from Enter.
-
-Use your terminal's paste shortcut (often Ctrl+Shift+V on Linux). With bracketed paste, Sadhan inserts the entire block at the cursor or replaces the selection, keeping indentation and line breaks. Review it before pressing Enter. The editor grows to eight visible lines, then scrolls. These controls also work while steering.
-
-### Use images
-
-Choose a vision model with `/models`. Sadhan checks LiteLLM's vision flag or the selected Ollama model's capabilities.
-
-| Prompt input | Terminal UI | Plain mode and one-shot CLI |
-| --- | --- | --- |
-| Text | Type or paste | Type or pass a prompt |
-| Project image | Type `@screen.png` | Include `@screen.png` in the prompt |
-| Clipboard image | Press **Ctrl+V** | Save the image in the project and mention it with `@` |
-
-With a vision model, send an image alone or combine images and text. For example, try **Compare @before.png with @"screens/after login.png" and explain why the button moved.** With a text-only model or unknown image support, Sadhan skips the images, displays a notice and sends any remaining text. An image-only prompt then makes no model request.
-
-Click a purple label such as `[clipboard-1.png ×]` to remove that image, or press **Backspace** at the start of the prompt to remove the last attachment. Press Enter to send. You can also attach images while steering.
-
-Clipboard images require `wl-paste` from `wl-clipboard` on Wayland or `xclip` on X11. Use your terminal's normal paste shortcut for text. If the terminal intercepts Ctrl+V, save the image in the project and type **“Explain the layout issue in @screen.png”**. Project image mentions also work in plain mode and one-shot prompts. They use the file approval hooks and are disabled by `--no-files`.
-
-- Attach up to four PNG, JPEG, WebP or GIF images per prompt, each up to 8 MiB and 16 megapixels. Sadhan sends the first frame as PNG, removes embedded metadata and limits the longest edge to 2,048 pixels. The resulting PNG must also fit within 8 MiB.
-- When a chat model returns an image, Sadhan displays a colored terminal preview for embedded images or a link for HTTPS results. It doesn't fetch remote images automatically.
-- **Privacy.** Sent images and generated images or links are stored in the project's session transcript. Resuming the conversation can send earlier input images to the selected vision model. Check screenshots for secrets before submitting.
-
-### Recall a prompt
-
-Press ↑ on the first visible row of a prompt to recall older prompts and ↓ on the last row to move forward. Within a prompt, the arrows move between lines, including wrapped lines. Moving past the newest prompt restores your unfinished draft. Edit a recalled prompt before pressing Enter to send it. When a picker is open, the arrows move through its results.
-
-History holds up to 100 prompts from the current conversation, including steering messages. It skips consecutive duplicates, built-in commands and local `!` commands. Reopening a saved session restores its prompts. Older sessions may omit prompts that included file excerpts or skill instructions.
-
-### Steer a running task
-
-While Sadhan is working in the terminal UI, type a correction and press **Enter**. For example, while tests are running, send **“Explain the failure before editing any files.”** The prompt shows how many messages are queued and previews the latest one.
-
-Sadhan lets the current tool or model response finish, skips any tools from that response that haven't started, then sends the tool results and your messages in order on the next model request. Even if the model was writing a final answer, Sadhan continues within the same run. Steering can't undo work already performed.
-
-- You can queue up to 8 messages totaling 16,000 characters. If a message won't fit, it stays in the prompt. You can include `@file` mentions. Wait for the run to finish before using slash commands or skills.
-- **Esc** cancels the run. If the run stops with messages still queued, Sadhan returns them to the prompt for review. If you're already typing, it preserves your draft and displays the unsent messages in the transcript. Queued messages stay in memory until committed to the conversation.
-- Steering is available in the terminal UI only. In a Bash approval dialog, **Enter** still denies the command.
-
-### Limit a run
-
-```bash
-sadhan --max-steps 50 --max-tool-calls 80 --timeout 900 --max-cost 0.05 "Fix the failing test"
-```
-
-Limits reset when you start a new run. Steering shares the current run's remaining limits. One step is one agent iteration, including a retry. A step can request several tools. The default is 100 steps. The other limits are optional.
-
-| Flag | Limit per run |
-|---|---|
-| `--max-steps` or `--max-iterations` | Agent iterations, separate from any summarization requests |
-| `--max-tool-calls` | Individual tool attempts, including blocked calls |
-| `--timeout` | Elapsed seconds during the agent run, including tools, approvals and retry delays |
-| `--max-cost` | USD threshold for starting another model request, including summarization |
-
-The cost check uses reported response costs or a LiteLLM estimate. If neither is available, the run stops. A request can exceed the threshold before its cost is known. Failed or interrupted requests can also incur charges without reporting usage. Set a separate spending limit on your provider key for billing protection.
-
-### Use a local model with Ollama
-
-With an Ollama server running, pull a tool-capable model and select its local route explicitly. For example:
-
-```bash
-ollama pull qwen3.5:4b
-sadhan --model ollama_chat/qwen3.5:4b --no-web
-```
-
-For a remote Ollama server, add `--api-base http://HOST:11434`. To enable context compaction for Ollama, pass `--context-window` with the token limit configured on that server.
+> Read @README.md and find the smallest test command that checks this project. Explain what it covers. Leave the files unchanged.
 
 ## Commands
 
@@ -100,7 +47,7 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 
 | Command | What you can do |
 | --- | --- |
-| `/models` | Search the LiteLLM catalog, choose a model, cycle available reasoning effort levels with Tab, and select credentials. |
+| `/models` | Choose a model, reasoning effort, token limits and credentials. |
 | `/sessions` | Filter sessions in this project by title or ID. Enter opens a session. F2 renames it. |
 | `/continue` | Open the session with the most recently updated transcript in this project. |
 | `/resume` | Pick a saved conversation from the current project and continue it. |
@@ -128,13 +75,29 @@ In plain mode, use `/models MODEL [EFFORT]`, `/sessions open ID`, or `/sessions 
 
 ## Models and keys
 
-Open `/models` and search by provider, model, or both (for example, `openrouter deepseek`). Use **Shift+↑/↓** or click a provider to browse its models. Use **↑/↓** to highlight a model, **Tab** to change reasoning effort, and **Enter** to choose credentials. A dot marks the active model.
+Sadhan uses LiteLLM. The default route is `openrouter/deepseek/deepseek-v4.1-flash-1017`. For OpenRouter, you can set `OPENROUTER_API_KEY` in the launching shell or select a key interactively in `/models`.
 
-Press **F2** on a highlighted model to set its context window for compaction and maximum output tokens per response. Press Enter after each field, then Enter in the picker to choose credentials. Leave fields blank for automatic context detection and the provider’s default response length. Sadhan does not truncate your prompt to match the context setting.
+### Find a model
 
-For session defaults, use `--context-window` and `--max-output-tokens` at startup. Switching models restores those defaults unless you specify new values. In plain mode, `/models MODEL default auto 4096` keeps context detection automatic and requests up to 4,096 output tokens. Use `auto auto` to clear both overrides.
+The picker queries OpenRouter for chat models that advertise tool support. It prioritizes exact IDs and popular routes. If discovery fails, Sadhan keeps the bundled LiteLLM catalog and adds a shortlist of OpenRouter models. A listing doesn't guarantee access with your key. Ollama and custom API bases skip the live OpenRouter lookup.
 
-Check the full ID below the list before selecting. For example, `gpt-4o` uses OpenAI and `openrouter/openai/gpt-4o` uses OpenRouter. Your account and endpoint determine which models you can call.
+Try searching for `z-ai/glm-5.3-flash` or launch the route directly with provider credentials already configured.
+
+```bash
+sadhan --model openrouter/z-ai/glm-5.3-flash
+```
+
+| In `/models` | Action |
+| --- | --- |
+| Type a name or ID | Filter by provider, model, or both. Check the full route below the list. |
+| **Shift+↑/↓** · **↑/↓** | Move between providers and models. A dot marks the active model. |
+| **Tab** | Cycle the reasoning efforts supported by the model. |
+| **F2** | Set the context window and maximum output tokens. Press Enter after each field. |
+| **Enter** | Choose credentials for the highlighted model. |
+
+### Choose credentials
+
+Check the route before selecting a key. For example, `gpt-4o` uses OpenAI and `openrouter/openai/gpt-4o` uses OpenRouter.
 
 | Credential choice | When to use it |
 | --- | --- |
@@ -147,24 +110,128 @@ To keep a new key after restarting, check **Save in desktop keyring** and click 
 
 If authentication fails, reopen `/models` and choose another key. The next model request checks access. Persistent key storage uses the Linux Secret Service desktop keyring. On a headless machine, use an environment variable or a session-only key.
 
-## Files, history, and context
+### Context and output tokens
+
+| Setting | What it controls | Default |
+| --- | --- | --- |
+| `--context-window` | Capacity used to decide when to summarize older conversation turns | Detect from model metadata |
+| `--max-output-tokens` | Maximum tokens the model can generate in a single response | Provider default |
+
+Use **F2** to override these settings for a model. Leave a field blank for automatic behavior. Switching models restores the startup defaults unless you provide new values. In plain mode, `/models openrouter/z-ai/glm-5.3-flash default auto 16384` keeps automatic context detection and requests up to 16,384 output tokens. Use `auto auto` to clear both overrides.
+
+### Use a local model with Ollama
+
+With an Ollama server running, pull a tool-capable model and select its local route explicitly.
+
+```bash
+ollama pull qwen3.5:4b
+sadhan --model ollama_chat/qwen3.5:4b --no-web
+```
+
+For a remote Ollama server, add `--api-base http://HOST:11434`. To enable context compaction for Ollama, pass `--context-window` with the token limit configured on that server.
+
+## Working in the terminal
+
+[File mentions](#files-history-and-context) · [Steering](#steer-a-running-task) · [Images](#use-images) · [Prompt history](#recall-a-prompt) · [Web tools](#web-search-and-page-reading) · [Skills and plugins](#extend-sadhan)
+
+### Files, history, and context
 
 File-change rows show the project-relative path and line counts. Green `+` lines show additions and red `-` lines show removals. Small changes open automatically as you work. Expand larger edits or changes in a resumed conversation to inspect the preview.
 
 - **File mentions.** Type `@src/main.py` or `@"docs/my notes.md"` to include a file in your prompt. Type `@` to browse the project, then type part of a filename to search subdirectories. Use ↑/↓ to highlight a result and Enter, Tab, → or a click to insert it. Select a directory to browse inside it. Esc dismisses the list. You can also type the full path directly. Each prompt can mention up to five files. The first page of each file becomes part of the provider request and the saved conversation.
 - **Sessions.** Transcripts live in `.sadhan/sessions/` under the selected project. The first prompt supplies the default title, and manual renames take precedence. Resume restores the conversation history. A new Sadhan process starts a fresh Bash shell. If a transcript write fails, Sadhan keeps the conversation open and displays a persistent warning. Copy any unsaved messages before switching sessions or quitting.
-- **Context window.** The terminal shows estimated usage and capacity when available. Sadhan checks model metadata, including OpenRouter’s catalog for missing route limits. Near the configured threshold, it attempts to summarize earlier turns while keeping recent messages. Use `--context-window 32768`, for example, to match a custom deployment or supply a missing limit.
-- **Web access.** Set `TINYFISH_API_KEY` to enable the optional TinyFish search and fetch tools. Use `--no-web` to omit them. Use `--no-files` to omit the built-in read, edit, and write tools.
+- **Context window.** The terminal shows estimated usage and capacity when available. Sadhan checks model metadata, including OpenRouter’s catalog for missing route limits. At 80% estimated usage by default, it attempts to summarize earlier turns while keeping recent messages. Use `--context-window 32768`, for example, to match a custom deployment or supply a missing limit.
+
+### Steer a running task
+
+While Sadhan is working in the terminal UI, type a correction and press **Enter**. For example, while tests are running, send **“Explain the failure before editing any files.”** The prompt shows how many messages are queued and previews the latest one.
+
+Sadhan lets the current tool or model response finish, skips any tools from that response that haven't started, then sends the tool results and your messages in order on the next model request. Even if the model was writing a final answer, Sadhan continues within the same run. Steering can't undo work already performed.
+
+- You can queue up to 8 messages totaling 16,000 characters. If a message won't fit, it stays in the prompt. You can include `@file` mentions. Wait for the run to finish before using slash commands or skills.
+- **Esc** cancels the run. If the run stops with messages still queued, Sadhan returns them to the prompt for review. If you're already typing, it preserves your draft and displays the unsent messages in the transcript. Queued messages stay in memory until committed to the conversation.
+- Steering is available in the terminal UI only. In a Bash approval dialog, **Enter** still denies the command.
+
+### Write or paste a multiline prompt
+
+In the terminal UI, **Enter** sends the prompt. **Ctrl+J** inserts a new line. **Shift+Enter** also works in terminals that report it separately from Enter.
+
+Use your terminal's paste shortcut (often Ctrl+Shift+V on Linux). With bracketed paste, Sadhan inserts the entire block at the cursor or replaces the selection, keeping indentation and line breaks. Review it before pressing Enter. The editor grows to eight visible lines, then scrolls. These controls also work while steering.
+
+### Recall a prompt
+
+Press ↑ on the first visible row of a prompt to recall older prompts and ↓ on the last row to move forward. Within a prompt, the arrows move between lines, including wrapped lines. Moving past the newest prompt restores your unfinished draft. Edit a recalled prompt before pressing Enter to send it. When a picker is open, the arrows move through its results.
+
+History holds up to 100 prompts from the current conversation, including steering messages. It skips consecutive duplicates, built-in commands and local `!` commands. Reopening a saved session restores its prompts. Older sessions may omit prompts that included file excerpts or skill instructions.
+
+### Use images
+
+Choose a vision model with `/models`. Sadhan checks LiteLLM’s vision flag or the selected Ollama model's capabilities.
+
+| Prompt input | Terminal UI | Plain mode and one-shot CLI |
+| --- | --- | --- |
+| Text | Type or paste | Type or pass a prompt |
+| Project image | Type `@screen.png` | Include `@screen.png` in the prompt |
+| Clipboard image | Press **Ctrl+V** | Save the image in the project and mention it with `@` |
+
+With a vision model, send an image alone or combine images and text. For example, try **Compare @before.png with @"screens/after login.png" and explain why the button moved.** With a text-only model or unknown image support, Sadhan skips the images, displays a notice and sends any remaining text. An image-only prompt then makes no model request.
+
+Click a purple label such as `[clipboard-1.png ×]` to remove that image, or press **Backspace** at the start of the prompt to remove the last attachment. Press Enter to send. You can also attach images while steering.
+
+Clipboard images require `wl-paste` from `wl-clipboard` on Wayland or `xclip` on X11. Use your terminal's normal paste shortcut for text. If the terminal intercepts Ctrl+V, save the image in the project and type **“Explain the layout issue in @screen.png”**. Project image mentions also work in plain mode and one-shot prompts. They use the file approval hooks and are disabled by `--no-files`.
+
+- Attach up to four PNG, JPEG, WebP or GIF images per prompt, each up to 8 MiB and 16 megapixels. Sadhan sends the first frame as PNG, removes embedded metadata and limits the longest edge to 2,048 pixels. The resulting PNG must also fit within 8 MiB.
+- When a chat model returns an image, Sadhan displays a colored terminal preview for embedded images or a link for HTTPS results. It doesn't fetch remote images automatically.
+- **Privacy.** Sent images and generated images or links are stored in the project's session transcript. Resuming the conversation can send earlier input images to the selected vision model. Check screenshots for secrets before submitting.
+
+### Web search and page reading
+
+Set `TINYFISH_API_KEY` in your shell before launching Sadhan. The model can then use `web_search` to find results and `web_fetch` to read a public page as Markdown. Try **“Find the official documentation for the failing API and compare it with our usage.”**
+
+Use `--no-web` to omit both tools. Use `--no-files` to omit the built-in file tools and project file mentions. Bash remains available in both cases.
+
+## Limit a run
+
+```bash
+sadhan --max-steps 50 --max-tool-calls 80 --timeout 900 --max-cost 0.05 "Fix the failing test"
+```
+
+Limits reset when you start a new run. Steering shares the current run's remaining limits. One step is one agent iteration, including a retry. A step can request several tools. The default is 100 steps. The other limits are optional.
+
+| Flag | Limit per run |
+|---|---|
+| `--max-steps` or `--max-iterations` | Agent iterations, separate from any summarization requests |
+| `--max-tool-calls` | Individual tool attempts, including blocked calls |
+| `--timeout` | Elapsed seconds during the agent run, including tools, approvals and retry delays |
+| `--max-cost` | USD threshold for starting another model request, including summarization |
+
+Sadhan checks reported response costs or a LiteLLM estimate. If neither is available, the run stops. A request can exceed the threshold before its cost is known. Failed or interrupted requests can also incur charges without reporting usage. Set a separate spending limit on your provider key for billing protection.
+
+### When a model reply fails
+
+Sadhan discards an invalid response before running any of its tools. It can request **up to three consecutive corrections** within the remaining run limits. A valid reply resets that count. Each retry consumes a step and can incur provider charges.
+
+| What happened | How Sadhan responds |
+| --- | --- |
+| The provider reports a length cutoff | Requests one smaller tool call or a short answer. A cutoff takes precedence over incomplete JSON. |
+| Tool arguments are malformed | Requests one JSON object matching the tool schema, with quoted keys and escaped strings. |
+| A tool name is missing | Reports the missing name and requests a structured call. |
+
+If replies repeatedly end early, check **F2** or `--max-output-tokens`. A larger output allowance can help when the model supports it. Sadhan keeps your chosen cap during retries.
 
 ## Execution and trust
 
 **Run Sadhan in a workspace you trust.** Bash runs with your operating-system permissions. The project directory is its starting directory, and the shell can access files elsewhere that your account can access. Disabling the file or web tools leaves Bash available.
 
-The shell preserves its working directory and exported variables between tool calls. A timeout or interruption restarts it. Sadhan strips credential-looking environment variables from the child shell and asks before Bash commands matching patterns such as privilege escalation or file deletion (including plain `rm file`, `rmdir`, `unlink`, and `find -delete`). The built-in hook is active in every project. In the terminal UI, press **Y** to allow the displayed command once, or **N** or **Enter** to deny it. These checks cover specific patterns. Review proposed commands and changes, especially when working with sensitive data. Transcripts can contain file contents, prompts, and tool output.
+- **Shell state.** The agent’s Bash shell keeps its working directory and exported variables between tool calls. A timeout or interruption restarts it. Sadhan filters environment variables that look like credentials before starting the shell.
+- **Approvals.** A built-in hook checks specific command patterns, including privilege escalation and file deletion such as `rm file`, `rmdir`, `unlink` and `find -delete`. Press **Y** to allow a flagged command once, or **N** or **Enter** to deny it. Review changes even when no prompt appears.
+- **Project data.** Prompts, file contents, images and tool output can reach the selected provider and appear in local transcripts. Review session files before sharing them.
 
 ## Extend Sadhan
 
-**Markdown skills** package a repeatable procedure in the project. To create `/review`, save this as `.sadhan/skills/review/SKILL.md`:
+### Markdown skills
+
+To create a project command named `/review`, save the following instructions in `.sadhan/skills/review/SKILL.md`.
 
 ```markdown
 ---
@@ -173,9 +240,15 @@ description: Review the working-tree diff for regressions.
 Read the diff. For each finding, identify the affected file and explain how a user would encounter the problem.
 ```
 
+Run `/review Focus on error handling` to apply the instructions with a specific request. Use `/skills` to browse the project’s other procedures.
+
 Use 1–64 lowercase letters, digits, or hyphens for the skill name, beginning with a letter or digit. Built-in command names are reserved. Skill files support up to 16 KiB of UTF-8 text. A single-line description of up to 200 printable characters lets Sadhan advertise the skill to the model. At startup it advertises up to 32 described skills in alphabetical order.
 
-**Python plugins** extend the runtime through `register(host)`. A plugin can register a tool with `host.add_tool(...)` or intercept tool calls with `host.before_tool(...)`. Personal plugins in `~/.sadhan/plugins/` load at startup. To load trusted project plugins from `.sadhan/plugins/`, launch with `--allow-project-plugins`. Python executes at import time with your account’s permissions. [Plugin host](src/sadhan/plugins.py) · [Built-in approval hook](src/sadhan/hooks/bash_approval.py)
+### Python plugins
+
+Plugins extend the runtime through `register(host)`. A plugin can register a tool with `host.add_tool(...)` or intercept tool calls with `host.before_tool(...)`. Personal plugins in `~/.sadhan/plugins/` load at startup. To load trusted project plugins from `.sadhan/plugins/`, launch with `--allow-project-plugins`. Python executes at import time with your account’s permissions.
+
+[Plugin host](src/sadhan/plugins.py) · [Built-in approval hook](src/sadhan/hooks/bash_approval.py)
 
 ## Architecture
 
@@ -188,6 +261,16 @@ Use 1–64 lowercase letters, digits, or hyphens for the skill name, beginning w
 | [Session recorder](src/sadhan/sessions.py) and [compactor](src/sadhan/compaction.py) | Persist messages as JSONL and manage the history that fits into subsequent model requests. |
 
 For the reasoning behind the agent loop, see [Demystifying AI Harnesses](https://blog.gauresh.art/demystifying-ai-harnesses).
+
+## Benchmarks
+
+The [SWE-bench Lite guide](benchmarks/swebench/README.md) covers Docker setup, running one issue, collecting a patch and grading it with the official harness. Once the task checkout and image are ready, verify the environment without calling a model.
+
+```bash
+uv run --locked benchmarks/swebench/runner.py --instance-id sympy__sympy-20590 --dry-run
+```
+
+A generated patch still needs evaluation. Check `metrics.json` for `evaluation_ready` and inspect `agent.log` if a run stops early. A `partial_patch` means edits were captured before the agent finished. Only the grader can tell you whether the issue was resolved.
 
 ## Issues and contributions
 
