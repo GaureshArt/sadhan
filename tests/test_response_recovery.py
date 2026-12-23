@@ -42,13 +42,14 @@ def test_correct_once_then_resume_normal_tools(tmp_path, invalid):
     assert not any(m.response_error or "structured" in m.text for m in agent.state.messages)
 
 
-@pytest.mark.parametrize("steps", [1, 5])
+@pytest.mark.parametrize("steps", [1, 3, 5])
 def test_invalid_batch_never_executes_and_retries_are_bounded(tmp_path, steps):
     bad = reply(calls=[write('{"path":"a","content":"ok"}'), write('{"path":')])
-    agent = make_agent(tmp_path, [bad, bad, reply("done")], steps)
+    agent = make_agent(tmp_path, [bad, bad, bad, bad, reply("done")], steps)
     assert asyncio.run(agent.run("create a")) is None
     assert agent.state.status == "error"
-    assert agent.state.step == min(steps, 2)
+    assert agent.state.step == min(steps, 4)
+    assert agent.provider.chat.await_count == agent.state.step
     assert not (tmp_path / "a").exists()
 
 
@@ -74,12 +75,12 @@ def test_truncation_takes_precedence_over_incomplete_json(tmp_path):
     assert agent.config.max_output_tokens == 4096
 
 
-def test_valid_tool_call_restores_correction_for_later_truncation(tmp_path):
+def test_valid_tool_call_restores_all_three_corrections(tmp_path):
     cut = reply("unfinished", reason="length")
     valid = reply(calls=[write('{"path":"a","content":"ok"}')])
-    agent = make_agent(tmp_path, [cut, valid, cut, reply("done")])
+    agent = make_agent(tmp_path, [cut, cut, cut, valid, cut, cut, cut, reply("done")], steps=8)
     assert asyncio.run(agent.run("create a")).text == "done"
     assert (tmp_path / "a").read_text() == "ok"
-    assert agent.state.step == 4
-    assert agent.state.total_prompt_tokens == 40
+    assert agent.state.step == 8
+    assert agent.state.total_prompt_tokens == 80
     assert all("unfinished" not in message.text for message in agent.state.messages)

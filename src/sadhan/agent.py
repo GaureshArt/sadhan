@@ -13,6 +13,7 @@ from .state import State
 
 MAX_PENDING = 8
 MAX_PENDING_CHARS = 16_000
+MAX_RESPONSE_CORRECTIONS = 3
 STEERING_SKIP = "Skipped because the user provided new instructions."
 
 
@@ -181,12 +182,14 @@ class Agent:
                     "Keep reasoning brief. Send one small structured tool call with JSON arguments. "
                     "Split large edits across turns, or give a short final answer if finished."
                 )
-            if self._correction is not None or self.state.step >= self.config.max_steps:
+            if self._correction_count >= MAX_RESPONSE_CORRECTIONS or self.state.step >= self.config.max_steps:
                 raise RuntimeError(error)
+            self._correction_count += 1
             self._correction = f"{error} No tools ran from that response. {retry}"
-            self.bus.emit(ErrorOccurred(error=f"{error} Requesting a correction."))
+            self.bus.emit(ErrorOccurred(error=f"{error} Requesting correction {self._correction_count}/{MAX_RESPONSE_CORRECTIONS}."))
             return False
         self._correction = None
+        self._correction_count = 0
         self._commit(reply)
 
         calls = reply.tool_uses
@@ -256,6 +259,7 @@ class Agent:
         self.state.reset_error()
         self._progress = RunProgress()
         self._correction = None
+        self._correction_count = 0
         self._tool_calls = 0
         self._is_step_tool_failed = False
         if getattr(self.config, "max_cost", None) is not None:
