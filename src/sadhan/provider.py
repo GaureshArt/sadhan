@@ -15,7 +15,7 @@ from litellm import acompletion, stream_chunk_builder, token_counter
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from .images import MAX_IMAGES, ImageBlock
-from .messages import TRUNCATED_RESPONSE, Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
+from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
 
 litellm.suppress_debug_info = True
 
@@ -181,8 +181,10 @@ class LiteLLMProvider(Provider):
             function = getattr(call, "function", None)
             name = getattr(function, "name", None)
             arguments = self._parse_arguments(getattr(function, "arguments", None))
-            if arguments is None or not name:
-                error = "A tool call lacked a name or a valid JSON argument object."
+            if not name:
+                error = "A tool call was missing its tool name."
+            elif arguments is None:
+                error = INVALID_TOOL_ARGUMENTS
             blocks.append(
                 ToolUseBlock(
                     id=call.id or uuid4().hex,

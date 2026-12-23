@@ -84,3 +84,20 @@ def test_valid_tool_call_restores_all_three_corrections(tmp_path):
     assert agent.state.step == 8
     assert agent.state.total_prompt_tokens == 80
     assert all("unfinished" not in message.text for message in agent.state.messages)
+
+
+def test_mixed_failures_share_limit_but_get_specific_corrections(tmp_path):
+    bad = reply(calls=[write('{"path":')])
+    cut = reply(calls=[write('{"path":')], reason="length")
+    unnamed = reply(calls=[NS(id="1", function=None)])
+    agent = make_agent(tmp_path, [bad, cut, unnamed, bad, reply("done")])
+    assert asyncio.run(agent.run("create a")) is None
+    assert agent.state.status == "error"
+    assert agent.provider.chat.await_count == 4
+    json_retry, length_retry, name_retry = [
+        call.kwargs["messages"][-1].text for call in agent.provider.chat.await_args_list[1:]
+    ]
+    assert "single JSON object" in json_retry and "truncated" not in json_retry
+    assert "truncated" in length_retry and "single JSON object" not in length_retry
+    assert "missing its tool name" in name_retry
+    assert len(agent.state.messages) == 1

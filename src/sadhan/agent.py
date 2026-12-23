@@ -7,7 +7,7 @@ from litellm.exceptions import APIConnectionError, AuthenticationError, ContextW
 from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
 from .images import MAX_IMAGES, ImageBlock
 from .mentions import file_context, filter_images, image_paths
-from .messages import TRUNCATED_RESPONSE, Message, TextBlock, ToolResultBlock
+from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Message, TextBlock, ToolResultBlock
 from .progress import RunProgress
 from .state import State
 
@@ -181,6 +181,11 @@ class Agent:
                 retry = (
                     "Keep reasoning brief. Send one small structured tool call with JSON arguments. "
                     "Split large edits across turns, or give a short final answer if finished."
+                )
+            elif error == INVALID_TOOL_ARGUMENTS:
+                retry = (
+                    "Resend the structured tool call with a single JSON object matching the tool schema. "
+                    "Use double quotes for keys and strings, escape embedded quotes and newlines, and omit trailing commas."
                 )
             if self._correction_count >= MAX_RESPONSE_CORRECTIONS or self.state.step >= self.config.max_steps:
                 raise RuntimeError(error)

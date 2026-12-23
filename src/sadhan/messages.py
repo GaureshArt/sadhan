@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from .images import ImageBlock
 
 TRUNCATED_RESPONSE = "The previous response was truncated."
+INVALID_TOOL_ARGUMENTS = "The tool arguments were not a valid JSON object."
 
 
 class TextBlock(BaseModel):
