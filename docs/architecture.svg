@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="510" viewBox="0 0 1060 510" role="img" aria-labelledby="title description">
+  <title id="title">How Sadhan runs a coding task</title>
+  <desc id="description">The terminal sends a prompt to the agent. The agent exchanges messages with a model through LiteLLM, checks tool calls through hooks and feeds results back into the next step. Events update the terminal and committed messages go to the session recorder.</desc>
+  <defs>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="1.25" fill="#dcd8ee"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 10 5 0 10 2 5Z" fill="#262047"/>
+    </marker>
+    <marker id="event" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 10 5 0 10 2 5Z" fill="#6640b7"/>
+    </marker>
+    <rect id="panel" width="250" height="128" rx="18"/>
+    <style>
+      text { fill:#262047; font-family:Arial,Helvetica,sans-serif; text-anchor:middle }
+      .title { font-size:24px; font-weight:700 }
+      .note { font-size:18px }
+      .edge { font-size:17px; font-weight:600; stroke:#f8f7ff; stroke-width:6; paint-order:stroke }
+      .event { fill:#6640b7 }
+    </style>
+  </defs>
+
+  <rect width="1060" height="510" rx="24" fill="#f8f7ff"/>
+  <rect width="1060" height="510" rx="24" fill="url(#dots)"/>
+
+  <!-- Solid paths carry requests and results. Dashed paths carry events. -->
+  <g fill="none" stroke="#262047" stroke-width="3" stroke-linejoin="round" marker-end="url(#arrow)">
+    <path d="M286 90H397"/>
+    <path d="M660 90H772"/>
+    <path d="M780 148H668"/>
+    <path d="M530 198V328"/>
+    <path d="M660 400H772"/>
+    <path d="M905 336V278Q905 260 887 260H641Q623 260 623 242V207"/>
+  </g>
+  <g fill="none" stroke="#6640b7" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#event)">
+    <path d="M405 148H293"/>
+    <path d="M437 199V242Q437 260 419 260H173Q155 260 155 278V328"/>
+  </g>
+  <g class="edge">
+    <text x="345" y="77">prompt</text>
+    <text x="345" y="176" class="event">events</text>
+    <text x="718" y="77">request</text>
+    <text x="718" y="176">reply</text>
+    <text x="479" y="298">tool call</text>
+    <text x="718" y="386">allowed</text>
+    <text x="765" y="245">tool result</text>
+    <text x="296" y="245" class="event">committed messages</text>
+  </g>
+
+  <g fill="#262047" transform="translate(4 5)">
+    <use href="#panel" x="30" y="55"/>
+    <use href="#panel" x="780" y="55"/>
+    <use href="#panel" x="30" y="336"/>
+    <use href="#panel" x="405" y="336"/>
+    <use href="#panel" x="780" y="336"/>
+    <rect x="405" y="43" width="250" height="152" rx="20"/>
+  </g>
+  <g stroke="#262047" stroke-width="2.6" fill="#fff">
+    <use href="#panel" x="30" y="55" fill="#c1f965"/>
+    <use href="#panel" x="780" y="55"/>
+    <use href="#panel" x="30" y="336" fill="#e7ddff"/>
+    <use href="#panel" x="405" y="336" fill="#ffe7af"/>
+    <use href="#panel" x="780" y="336" fill="#c1f965"/>
+    <rect x="405" y="43" width="250" height="152" rx="20" fill="#38266b"/>
+  </g>
+
+  <g fill="none" stroke="#262047" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M81 80l9 8-9 8m14 0h11"/>
+    <path transform="translate(14 0)" d="M838 79h-15v22l6-6h18V79zM829 85h12M829 90h7"/>
+    <path transform="translate(24 0)" d="M52 360h23v22H52zM56 360v8h14v-8M58 382v-8h11v8"/>
+    <path d="M442 358l12 5v7q0 9-12 14-12-5-12-14v-7zM436 370l4 4 8-9"/>
+    <path d="M857 361l-9 9 9 9m12-18 9 9-9 9m-2-21-8 24"/>
+    <path stroke="#c1f965" d="M472 79a12 12 0 1 1-4-9l4 3m0-9v9h-9"/>
+  </g>
+  <g class="title">
+    <text x="177" y="97">Terminal</text>
+    <text x="551" y="87" style="fill:white">Agent loop</text>
+    <text x="928" y="97">LiteLLM</text>
+    <text x="176" y="379">Sessions</text>
+    <text x="550" y="379">Tool hooks</text>
+    <text x="924" y="379">Tools</text>
+  </g>
+  <g class="note">
+    <text x="155" y="133">Textual UI · Plain CLI</text>
+    <text x="155" y="158">One-shot prompt</text>
+    <text x="530" y="121" style="fill:white">Context and limits</text>
+    <text x="530" y="147" style="fill:white">Response validation</text>
+    <text x="530" y="173" style="fill:white">Tool dispatch</text>
+    <text x="905" y="133">Hosted provider</text>
+    <text x="905" y="158">or local Ollama</text>
+    <text x="155" y="414">Project transcripts</text>
+    <text x="155" y="439">.sadhan/sessions/</text>
+    <text x="530" y="414">Bash approval</text>
+    <text x="530" y="439">and plugin checks</text>
+    <text x="905" y="414">Bash · Files · Skills</text>
+    <text x="905" y="439">Web · Plugins</text>
+  </g>
+</svg>

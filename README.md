@@ -2,7 +2,7 @@
 
 **An open-source coding agent for the Linux terminal.** Bring a model that can call tools, point Sadhan at a repository, and follow the work from the first file read to the final test run. You can inspect diffs, steer a task while it runs, and pick up the conversation tomorrow.
 
-[Quick start](#quick-start) · [Commands](#commands) · [Models and keys](#models-and-keys) · [Working in the terminal](#working-in-the-terminal) · [Run limits](#limit-a-run) · [Architecture](#architecture) · [Benchmarks](#benchmarks) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Architecture](#architecture) · [Commands](#commands) · [Models and keys](#models-and-keys) · [Working in the terminal](#working-in-the-terminal) · [Run limits](#limit-a-run) · [Benchmarks](#benchmarks) · [Contributing](CONTRIBUTING.md)
 
 ## Quick start
 
@@ -40,6 +40,21 @@ Use `sadhan --cwd /path/to/project` to work in another repository. For a command
 3. Ask a follow-up, or type `/exit`. Next time you launch Sadhan in this project, `/continue` opens the latest transcript.
 
 > Read @README.md and find the smallest test command that checks this project. Explain what it covers. Leave the files unchanged.
+
+## Architecture
+
+![Sadhan’s agent loop connects the terminal to a model through LiteLLM. Tool calls pass through hooks and return results to the loop. Events update the terminal and save committed messages.](docs/architecture.svg)
+
+Suppose you ask Sadhan to fix a failing test. Each trip through the loop gives the model fresh evidence about the repository.
+
+1. **Prepare the request.** The [entry point](src/sadhan/__main__.py) expands skills and [file mentions](src/sadhan/mentions.py). The [agent](src/sadhan/agent.py) checks the run limits and asks the [compactor](src/sadhan/compaction.py) whether older turns need summarizing.
+2. **Ask the model.** The [provider adapter](src/sadhan/provider.py) sends the conversation and available tool schemas through LiteLLM. The model might request a Bash command to reproduce the failure.
+3. **Check and execute.** The agent looks up the tool in the [registry](src/sadhan/tools/registry.py), validates its arguments and runs [approval hooks](src/sadhan/hooks/bash_approval.py). The command output or the reason for a denial goes back into the conversation.
+4. **Use the result.** The next request includes that evidence. The model can inspect the source, propose an edit, rerun the test or answer. A valid final reply ends the loop unless you've queued [steering](#steer-a-running-task).
+
+The dashed arrows show [events](src/sadhan/event.py). The [terminal](src/sadhan/tui.py) displays streamed output as it arrives. The [session recorder](src/sadhan/sessions.py) writes committed messages to JSONL so you can resume the conversation.
+
+[Open the full diagram](docs/architecture.svg) · [Read the design notes](https://blog.gauresh.art/demystifying-ai-harnesses)
 
 ## Commands
 
@@ -249,18 +264,6 @@ Use 1–64 lowercase letters, digits, or hyphens for the skill name, beginning w
 Plugins extend the runtime through `register(host)`. A plugin can register a tool with `host.add_tool(...)` or intercept tool calls with `host.before_tool(...)`. Personal plugins in `~/.sadhan/plugins/` load at startup. To load trusted project plugins from `.sadhan/plugins/`, launch with `--allow-project-plugins`. Python executes at import time with your account’s permissions.
 
 [Plugin host](src/sadhan/plugins.py) · [Built-in approval hook](src/sadhan/hooks/bash_approval.py)
-
-## Architecture
-
-| Component | Responsibility |
-| --- | --- |
-| [Agent loop](src/sadhan/agent.py) | Sends conversation history and tool schemas to the model, runs requested tools through hooks, and feeds results into the next step. |
-| [Provider adapter](src/sadhan/provider.py) | Translates messages and tool calls to LiteLLM, streams responses, and estimates tokens. |
-| [Tool registry](src/sadhan/tools/registry.py) | Publishes tool schemas and looks up registered tools by name. Bash, files, and optional web tools live alongside it. |
-| [Events](src/sadhan/event.py) | Connect model output, tool activity, and committed messages to the terminal renderers and session recorder. |
-| [Session recorder](src/sadhan/sessions.py) and [compactor](src/sadhan/compaction.py) | Persist messages as JSONL and manage the history that fits into subsequent model requests. |
-
-For the reasoning behind the agent loop, see [Demystifying AI Harnesses](https://blog.gauresh.art/demystifying-ai-harnesses).
 
 ## Benchmarks
 
