@@ -46,7 +46,7 @@ def test_welcome_picker_and_tool_transcript(tmp_path):
             await pilot.pause()
             assert not app.screen.has_class("welcome")
             row = app.query_one(Collapsible)
-            assert "☒" in row.title
+            assert "✓" in row.title and "▤  Read" in row.title
             assert "main.py" in row.title
             assert len(app.query(".answer")) == 1
 
@@ -92,5 +92,28 @@ def test_shift_letters_insert_once_and_keep_editor_shortcuts(tmp_path):
             assert box.value == "ABCD"
             await pilot.press("shift+left", "shift+z", "shift+enter")
             assert box.value == "ABCZ\n"
+
+    asyncio.run(check())
+
+
+def test_tool_icons_diff_and_exit_status(tmp_path):
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = []
+
+    async def check():
+        async with app.run_test(size=(60, 20)) as pilot:
+            for tool, args in (
+                ("edit_file", {"path": "app.py", "old_text": "a", "new_text": "b"}),
+                ("write_file", {"path": "test.py", "content": "hello"}),
+                ("bash", {"command": "pytest"}),
+            ):
+                app.start_tool(ToolUseBlock(id=tool, name=tool, input=args))
+                app.finish_tool(ToolResultBlock(tool_use_id=tool, content="result", exit_code=2 if tool == "bash" else None))
+            await pilot.pause()
+            edit, write, bash = app.query(Collapsible)
+            assert "✎  Edit" in edit.title and "+1" in edit.title and "-1" in edit.title
+            assert "⊞  Create" in write.title and "test.py" in write.title
+            assert "❯_  Bash" in bash.title and "exit 2" in bash.title
+            assert bash.has_class("failed") and not bash.collapsed
 
     asyncio.run(check())

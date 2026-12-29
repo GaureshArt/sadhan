@@ -93,26 +93,45 @@ def edit_diff(call: ToolUseBlock) -> str:
 
 ADDITION = "#90d6a1"
 REMOVAL = "#f0a49d"
+FILE_COLOR = "#92c5ef"
+FILE_ICON = "▤"
+TOOL_ICONS = {
+    "read_file": (FILE_ICON, "Read", FILE_COLOR),
+    "edit_file": ("✎", "Edit", "#edc78b"),
+    "write_file": ("⊞", "Create", ADDITION),
+    "bash": ("❯_", "Bash", "#83d6c0"),
+    "web_search": ("⌕", "Search", "#c2a5f5"),
+    "web_fetch": ("↗", "Fetch", "#c2a5f5"),
+}
+
+
+def tool_heading(call):
+    icon, label, color = TOOL_ICONS.get(call.name, ("◇", call.name, "#b8b8b2"))
+    argument = next((call.input[k] for k in ("path", "command", "name", "query", "url") if k in call.input), "")
+    detail = " ".join(plain(str(argument)).splitlines())
+    if len(detail) > 150:
+        detail = detail[:149] + "…"
+    return f"[bold {color}]{icon}  {escape(plain(label))}[/]  {escape(detail)}"
 
 
 def file_change_view(call, result):
-    path = escape(plain(str(call.input.get("path", ""))).replace("\n", " "))
+    title = tool_heading(call)
     creating = call.name == "write_file"
     if result.is_error:
-        return f"{'Create' if creating else 'Edit'} failed  [bold]{path}[/]", None
+        return title, None
     if creating:
         content = call.input.get("content")
         if not isinstance(content, str):
-            return f"Created  [bold]{path}[/]", None
+            return title, None
         lines = ["+" + line for line in content.splitlines()]
     else:
         # Skip the two unified diff headers when counting changes.
         lines = edit_diff(call).splitlines()[2:]
         if not lines:
-            return f"Unchanged  [bold]{path}[/]", None
+            return title + "  ·  unchanged", None
     added = sum(line.startswith("+") for line in lines)
     removed = sum(line.startswith("-") for line in lines)
-    title = f"{'Created' if creating else 'Edited'}  [bold]{path}[/]   [{ADDITION}]+{added}[/]"
+    title += f"   [{ADDITION}]+{added}[/]"
     if not creating:
         title += f"  [{REMOVAL}]-{removed}[/]"
     preview = Text()
@@ -303,9 +322,9 @@ class TerminalUI(App):
                 approval.dismiss(False)
 
     def compose(self) -> ComposeResult:
-        self.header = Static(plain(f"▟  {self.root}"), markup=False, id="header")
+        self.header = Static(plain(f"◆  sadhan   ·   {self.root}"), markup=False, id="header")
         self.log_view = VerticalScroll(id="transcript")
-        self.input_box = Prompt(placeholder="Ask about this project · Ctrl+J for a new line", id="prompt", highlight_cursor_line=False)
+        self.input_box = Prompt(placeholder="Ask about this project…", id="prompt", highlight_cursor_line=False)
         self.status = Static("", markup=False, id="activity")
         self.footer_info = Static("", markup=False, classes="hint")
         yield self.header
@@ -327,6 +346,7 @@ class TerminalUI(App):
             self.image_bar.display = False
             yield self.image_bar
             yield self.input_box
+            yield Static("/ commands    @ files    ! shell    Shift+Enter newline", id="shortcuts", markup=False)
             yield self.footer_info
 
     def on_mount(self):
@@ -433,10 +453,9 @@ class TerminalUI(App):
                     self.line(block.text, "answer")
 
     def start_tool(self, call):
-        argument = next((call.input[k] for k in ("path", "command", "name", "query", "url") if k in call.input), "")
-        title = plain(f"{call.name}   {argument}").replace("\n", " ")[:180]
+        title = tool_heading(call)
         output = Static("Waiting for result…", markup=False)
-        row = Collapsible(output, title="▣  " + escape(title), collapsed_symbol="›", expanded_symbol="⌄")
+        row = Collapsible(output, title="…  " + title, collapsed_symbol="›", expanded_symbol="⌄")
         self.tools[call.id] = row, output, title, call
         self.append(row)
         self.activity = f"Running {call.name}"
@@ -446,17 +465,24 @@ class TerminalUI(App):
         if entry:
             row, output, title, call = entry
             if result.is_error and result.content == STEERING_SKIP:
-                row.title = "·  Skipped " + escape(title)
+                row.title = "·  Skipped  " + title
                 output.update(STEERING_SKIP)
                 self.activity = "Working"
                 return
-            failed = result.is_error or (call.name == "bash" and re.search(r"\n\[exit code: -?[1-9]\d*\]\Z", result.content))
-            row.title = ("×  " if failed else "☒  ") + escape(title)
+            code = result.exit_code
+            if call.name == "bash" and code is None:
+                # Older saved sessions carry the status in the output only.
+                match = re.search(r"^\[exit code: (-?\d+)\]|\n\[exit code: (-?\d+)\]\Z", result.content)
+                if match:
+                    code = int(match[1] or match[2])
+            failed = result.is_error or bool(code)
             row.add_class("failed" if failed else "complete")
             content = result.content
             preview = None
             if call.name in {"edit_file", "write_file"}:
-                row.title, preview = file_change_view(call, result)
+                title, preview = file_change_view(call, result)
+            status = f"[{REMOVAL}]×  exit {code}[/]" if code else f"[{REMOVAL}]×[/]" if failed else f"[{ADDITION}]✓[/]"
+            row.title = f"{status}  {title}"
             if preview:
                 output.update(preview)
                 if not replay and preview.plain.count("\n") <= 12 and len(preview) <= 1200:
