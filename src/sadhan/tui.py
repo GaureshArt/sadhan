@@ -216,6 +216,13 @@ class Prompt(TextArea):
         return self.document.get_index_from_location(self.cursor_location)
 
     def on_key(self, event: events.Key):
+        # Some terminals report Shift+A as a modified key without printable text.
+        # Let TextArea handle insertion, selection replacement and undo exactly once.
+        if re.fullmatch(r"shift\+[a-zA-Z]", event.key):
+            letter = event.key[-1]
+            if event.character in (None, "", letter.lower()):
+                event.character = letter.upper()
+            return
         if event.key == "enter":
             self.post_message(self.Submitted(self.text))
         elif event.key == "ctrl+v":

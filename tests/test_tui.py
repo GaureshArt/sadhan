@@ -74,3 +74,23 @@ def test_in_app_approval_defaults_to_deny(tmp_path):
             assert results == [False, True]
 
     asyncio.run(check())
+
+
+def test_shift_letters_insert_once_and_keep_editor_shortcuts(tmp_path):
+    from textual.events import Key
+
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = []
+
+    async def check():
+        async with app.run_test() as pilot:
+            box = app.input_box
+            box.post_message(Key("shift+a", None))
+            box.post_message(Key("shift+b", "b"))
+            box.post_message(Key("shift+c", "C"))
+            await pilot.press("D")
+            assert box.value == "ABCD"
+            await pilot.press("shift+left", "shift+z", "shift+enter")
+            assert box.value == "ABCZ\n"
+
+    asyncio.run(check())
