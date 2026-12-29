@@ -66,7 +66,7 @@ class TokenSettings(ModalScreen[tuple[str, str] | None]):
 class ModelPicker(ModalScreen[tuple[str, ...] | None]):
     BINDINGS = [
         ("f2", "tokens", "Token settings"),
-        ("f3", "tinyfish", "TinyFish web key"),
+        Binding("ctrl+t", "tinyfish", "TinyFish web key", priority=True),
         Binding("tab", "cycle_effort", priority=True),
         Binding("down", "move('models', 1)", priority=True),
         Binding("up", "move('models', -1)", priority=True),
@@ -89,7 +89,7 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
         self.models = OptionList(id="models", markup=False)
 
     def compose(self) -> ComposeResult:
-        yield Input(placeholder="Search providers and models", id="model-search")
+        yield Input(placeholder="Search providers, models and tools", id="model-search")
         with Horizontal():
             with Vertical(id="provider-column"):
                 yield Static("Provider", classes="column-title")
@@ -98,7 +98,7 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
                 yield Static("Model", classes="column-title")
                 yield self.models
         yield Static("", id="effort", markup=False)
-        web = "   F3 TinyFish" if self.catalog.web_enabled else ""
+        web = "   Ctrl+T TinyFish" if self.catalog.web_enabled else ""
         yield Static(f"↑↓ model   Shift+↑↓ provider   Tab effort   F2 tokens{web}   Enter choose   Esc close", classes="hint")
         yield Static(self.catalog.source, classes="hint", markup=False)
 
@@ -118,10 +118,18 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
                 if text in terms or name.casefold() in terms or text.removeprefix("openrouter/") in terms:
                     exact.add(provider)
 
+        if self.catalog.web_enabled and all(term in "tinyfish web search fetch api key" for term in terms):
+            self.groups["TinyFish"] = []
+            if "tinyfish" in terms:
+                exact.add("TinyFish")
+
         active = provider_name(self.catalog.active)
         self.routes = sorted(self.groups, key=lambda p: (p not in terms, p not in exact, p != active, p))
         with self.providers.prevent(OptionList.OptionHighlighted):
-            self.providers.set_options([f"{provider or 'Custom'}  ·  {len(self.groups[provider])}" for provider in self.routes])
+            self.providers.set_options([
+                "TinyFish  ·  Web" if provider == "TinyFish" else f"{provider or 'Custom'}  ·  {len(self.groups[provider])}"
+                for provider in self.routes
+            ])
             self.providers.highlighted = 0
         self.show_models()
 
@@ -147,18 +155,25 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
             return (not exact, name != self.catalog.active, popular, short)
 
         self.names = sorted(self.groups.get(provider, []), key=rank)
-        self.models.set_options(model_labels(provider, self.names, self.catalog.active))
+        if provider == "TinyFish":
+            self.models.set_options(["TinyFish API key · Web search and fetch"])
+        else:
+            self.models.set_options(model_labels(provider, self.names, self.catalog.active))
         self.models.highlighted = 0
         self.show_effort()
 
+    def web_selected(self):
+        index = self.providers.highlighted
+        return index is not None and self.routes[index] == "TinyFish"
+
     def selected(self):
         index = self.models.highlighted
-        return self.names[index] if index is not None else None
+        return self.names[index] if index is not None and self.names else None
 
     @on(OptionList.OptionHighlighted, "#models")
     def show_effort(self):
         name = self.selected()
-        value = "No matching models"
+        value = "Enter to configure TinyFish without switching models" if self.web_selected() else "No matching models"
         if name:
             current = self.efforts.get(name, "default")
             levels = "   ".join(f"[{level}]" if level == current else level for level in self.catalog.models[name])
@@ -200,6 +215,8 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
     @on(Input.Submitted)
     @on(OptionList.OptionSelected, "#models")
     def apply_selection(self):
+        if self.web_selected():
+            return self.action_tinyfish()
         name = self.selected()
         if name:
             self.dismiss((name, self.efforts.get(name, "default"), *self.settings.get(name, ())))

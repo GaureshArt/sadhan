@@ -28,7 +28,8 @@ def make_agent(tmp_path, enabled=True):
     return Agent(provider=provider, config=config, tools=host.tools, hooks=[], bus=host.bus)
 
 
-def test_silent_start_and_tinyfish_picker(tmp_path, monkeypatch, caplog):
+@pytest.mark.parametrize("keys", [("ctrl+t",), (*"TinyFish", "enter"), (*"tiny", "enter")])
+def test_silent_start_and_tinyfish_picker(tmp_path, monkeypatch, caplog, keys):
     monkeypatch.delenv(web.API_KEY_ENV, raising=False)
     monkeypatch.setattr(ProviderKeys, "saved_names", lambda self: [])
     factory = Mock(return_value=AsyncMock())
@@ -45,7 +46,7 @@ def test_silent_start_and_tinyfish_picker(tmp_path, monkeypatch, caplog):
         await app.interact(agent, run_prompt)
         async with app.run_test(size=(90, 32)) as pilot:
             await models_command(agent, "")
-            await pilot.press("f3")
+            await pilot.press(*keys)
             await pilot.pause()
             assert isinstance(app.screen, KeyPicker)
             assert app.screen.provider == "tinyfish"
