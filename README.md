@@ -201,7 +201,9 @@ Clipboard images require `wl-paste` from `wl-clipboard` on Wayland or `xclip` on
 
 ### Web search and page reading
 
-Set `TINYFISH_API_KEY` in your shell before launching Sadhan. The model can then use `web_search` to find results and `web_fetch` to read a public page as Markdown. Try **“Find the official documentation for the failing API and compare it with our usage.”**
+Open `/models` and press **F3** or enter `/models tinyfish` directly. Choose an existing key or paste a new one in the masked field. You can save it in the desktop keyring and select it again in future sessions. The change takes effect immediately without switching chat models. Choose **Disable web tools for this session** to turn both tools off.
+
+For automatic setup, set `TINYFISH_API_KEY` in your shell before launching Sadhan. Without a key, web tools stay disabled silently. The model can then use `web_search` to find results and `web_fetch` to read a public page as Markdown. Try **“Find the official documentation for the failing API and compare it with our usage.”**
 
 Use `--no-web` to omit both tools. Use `--no-files` to omit the built-in file tools and project file mentions. Bash remains available in both cases.
 

@@ -38,6 +38,7 @@ from .event import (
     TextDelta,
     ToolFinished,
     ToolStarted,
+    WebToolsChanged,
 )
 from .images import IMAGE_COLOR, MAX_IMAGES, SUFFIXES, ImageBlock, clipboard_image, data_bytes, preview
 from .key_picker import KeyPicker
@@ -507,6 +508,8 @@ class TerminalUI(App):
             self.notice(f"Renamed {event.name} to {event.title}")
         elif isinstance(event, ModelsListed):
             self.push_screen(ModelPicker(event), self.select_model)
+        elif isinstance(event, WebToolsChanged):
+            self.notice(event.message)
         elif isinstance(event, ModelChanged):
             self.model = event.model if event.effort == "default" else f"{event.model} · {event.effort}"
             self.context = self.cost = ""

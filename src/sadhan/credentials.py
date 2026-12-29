@@ -51,6 +51,9 @@ class ProviderKeys:
     def __init__(self, provider, base, session):
         self.provider = provider
         endpoint = base or os.getenv(f"{provider.upper()}_API_BASE") or os.getenv(f"{provider.upper()}_BASE_URL")
+        if provider == "tinyfish":
+            # The SDK routes search and fetch independently of model endpoints.
+            endpoint = None
         self.destination = urlsplit(endpoint).hostname if endpoint else "provider default"
         self.attrs = {"application": "sadhan", "provider": provider, "endpoint": sha256((endpoint or "").encode()).hexdigest()}
         self.session = session.setdefault((provider, endpoint), {})
@@ -65,7 +68,11 @@ class ProviderKeys:
         choices = [("Environment", name) for name in environment_keys(self.provider)]
         choices.extend(("Saved", name) for name in saved)
         choices.extend(("Session", name) for name in self.session)
-        choices.extend([("default", "Use provider default credentials"), ("new", "Paste a new API key")])
+        if self.provider != "tinyfish":
+            choices.append(("default", "Use provider default credentials"))
+        choices.append(("new", "Paste a new API key"))
+        if self.provider == "tinyfish":
+            choices.append(("default", "Disable web tools for this session"))
         return choices, warning
 
     def select(self, kind, name):

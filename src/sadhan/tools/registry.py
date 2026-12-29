@@ -14,6 +14,9 @@ class ToolRegistry:
             raise ValueError(f"Duplicate tool name: {tool.name}")
         self._tools[tool.name] = tool
 
+    def remove(self, name: str) -> Tool:
+        return self._tools.pop(name)
+
     def get(self, name: str) -> Tool | None:
         return self._tools.get(name)
 

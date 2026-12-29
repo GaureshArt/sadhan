@@ -142,7 +142,7 @@ async def amain(
     max_output_tokens: int | None = None,
 ) -> int:
     config = Config(
-        model=model, api_base=api_base, working_dir=workdir, context_window=context_window,
+        model=model, api_base=api_base, working_dir=workdir, web_enabled=web, context_window=context_window,
         max_steps=max_steps, max_tool_calls=max_tool_calls, timeout=timeout, max_cost=max_cost, max_output_tokens=max_output_tokens,
     )
     session_dir = workdir / ".sadhan" / "sessions"

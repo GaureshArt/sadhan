@@ -66,6 +66,7 @@ class TokenSettings(ModalScreen[tuple[str, str] | None]):
 class ModelPicker(ModalScreen[tuple[str, ...] | None]):
     BINDINGS = [
         ("f2", "tokens", "Token settings"),
+        ("f3", "tinyfish", "TinyFish web key"),
         Binding("tab", "cycle_effort", priority=True),
         Binding("down", "move('models', 1)", priority=True),
         Binding("up", "move('models', -1)", priority=True),
@@ -97,7 +98,8 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
                 yield Static("Model", classes="column-title")
                 yield self.models
         yield Static("", id="effort", markup=False)
-        yield Static("↑↓ model   Shift+↑↓ provider   Tab effort   F2 tokens   Enter choose   Esc close", classes="hint")
+        web = "   F3 TinyFish" if self.catalog.web_enabled else ""
+        yield Static(f"↑↓ model   Shift+↑↓ provider   Tab effort   F2 tokens{web}   Enter choose   Esc close", classes="hint")
         yield Static(self.catalog.source, classes="hint", markup=False)
 
     def on_mount(self):
@@ -177,6 +179,10 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
             levels = self.catalog.models[name]
             self.efforts[name] = levels[(levels.index(self.efforts.get(name, "default")) + 1) % len(levels)]
             self.show_effort()
+
+    def action_tinyfish(self):
+        if self.catalog.web_enabled:
+            self.dismiss(("tinyfish",))
 
     def action_tokens(self):
         name = self.selected()

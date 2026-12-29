@@ -39,6 +39,7 @@ class Config(BaseModel):
     timeout: float | None = Field(None, gt=0, allow_inf_nan=False)
     max_cost: float | None = Field(None, gt=0, allow_inf_nan=False)
     max_consecutive_errors: int = Field(5, gt=0)
+    web_enabled: bool = True
     working_dir: Path = Field(default_factory=Path.cwd)
     command_timeout: float = Field(120, gt=0)
     max_output_chars: int = Field(10_000, gt=1000)

@@ -98,6 +98,15 @@ class ModelsListed(Event):
     context_window: int | None = None
     max_output_tokens: int | None = None
     defaults: tuple[int | None, int | None] = (None, None)
+    web_enabled: bool = True
+
+
+class WebToolsChanged(Event):
+    enabled: bool
+
+    @property
+    def message(self) -> str:
+        return "TinyFish web search and fetch enabled." if self.enabled else "TinyFish web tools disabled for this session."
 
 
 class ModelChanged(Event):

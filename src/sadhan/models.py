@@ -10,6 +10,7 @@ import litellm
 from .compaction import OPENROUTER_BASE, Compactor, openrouter_rows
 from .event import ModelChanged, ModelsListed
 from .provider import vision_supported
+from .tools.web import configure_web
 
 DEFAULT = "default"
 LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -136,6 +137,8 @@ def token_setting(value):
 
 
 async def models_command(agent, request):
+    if request.strip().casefold() == "tinyfish":
+        return await configure_web(agent)
     provider = agent.provider
     if provider.token_defaults is None:
         provider.token_defaults = (agent.config.context_window, agent.config.max_output_tokens)
@@ -144,7 +147,7 @@ async def models_command(agent, request):
     models, source = provider.catalog
     if not request:
         agent.bus.emit(ModelsListed(
-            models=models, active=provider.model, effort=provider.effort, source=source,
+            models=models, active=provider.model, effort=provider.effort, source=source, web_enabled=agent.config.web_enabled,
             context_window=agent.config.context_window, max_output_tokens=agent.config.max_output_tokens, defaults=provider.token_defaults,
         ))
         return

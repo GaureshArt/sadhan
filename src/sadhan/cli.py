@@ -28,6 +28,7 @@ from .event import (
     TokenUsageReported,
     ToolFinished,
     ToolStarted,
+    WebToolsChanged,
 )
 from .images import preview
 from .terminal import plain
@@ -85,6 +86,10 @@ class CliRenderer:
             for model, levels in event.models.items():
                 print(plain(f"{'*' if model == event.active else ' '} {model}   {' / '.join(levels)}"))
             print("Use /models MODEL [EFFORT] to switch.")
+            if event.web_enabled:
+                print("Use /models tinyfish to configure web search and fetch.")
+        elif isinstance(event, WebToolsChanged):
+            print(event.message)
         elif isinstance(event, ModelChanged):
             print(plain(f"Model: {event.model} · effort {event.effort}"))
         elif isinstance(event, SkillsListed):

@@ -1,7 +1,6 @@
 """web_search and web_fetch via the TinyFish SDK. Registered by default; disable with --no-web."""
 
 import ipaddress
-import logging
 import os
 from contextlib import contextmanager
 from urllib.parse import urlparse
@@ -9,10 +8,9 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, Field, field_validator
 from tinyfish import AsyncTinyFish, AuthenticationError, RateLimitError
 
+from ..event import WebToolsChanged
 from ..plugins import PluginHost
 from .base import Tool
-
-logger = logging.getLogger(__name__)
 
 API_KEY_ENV = "TINYFISH_API_KEY"
 MAX_RESULTS = 5
@@ -54,7 +52,7 @@ def _web_errors():
     try:
         yield
     except AuthenticationError:
-        raise RuntimeError(f"Web API rejected the key; check {API_KEY_ENV}.") from None
+        raise RuntimeError(f"TinyFish rejected the key. Check /models tinyfish or {API_KEY_ENV}.") from None
     except RateLimitError:
         raise RuntimeError("Web rate limit reached; wait a minute or continue without it.") from None
     except Exception as exc:
@@ -71,6 +69,10 @@ class WebSearchTool(Tool):
 
     def __init__(self, client: AsyncTinyFish) -> None:
         self.client = client
+
+    async def close(self) -> None:
+        # Search owns the SDK client shared by both tools.
+        await self.client.close()
 
     async def run(self, args: SearchParams) -> str:
         with _web_errors():
@@ -103,11 +105,36 @@ class WebFetchTool(Tool):
         return f"{UNTRUSTED}\nSource: {page.final_url or args.url}\n\n{text[: self.max_chars]}{note}"
 
 
+def _install(tools, client, max_chars):
+    tools.add(WebSearchTool(client))
+    tools.add(WebFetchTool(client, min(max_chars, FETCH_CHARS)))
+
+
 def register(host: PluginHost) -> None:
-    key = os.environ.get(API_KEY_ENV)
-    if not key:
-        logger.warning("web tools disabled: %s is not set", API_KEY_ENV)
+    if key := os.environ.get(API_KEY_ENV, "").strip():
+        _install(host.tools, AsyncTinyFish(api_key=key, timeout=TIMEOUT), host.config.max_output_chars)
+
+
+async def configure_web(agent) -> None:
+    if not agent.config.web_enabled:
+        raise ValueError("Web tools disabled by --no-web. Restart without it to configure TinyFish.")
+    if not agent.provider.choose_key:
+        raise ValueError(f"Use /models tinyfish in an interactive terminal or set {API_KEY_ENV}.")
+    tools = agent.tools
+    search, fetch = tools.get(WebSearchTool.name), tools.get(WebFetchTool.name)
+    if search or fetch:
+        if not isinstance(search, WebSearchTool) or not isinstance(fetch, WebFetchTool) or search.client is not fetch.client:
+            raise ValueError("A plugin already provides a web tool. TinyFish settings were left unchanged.")
+    status = "enabled" if search else "disabled"
+    choice = await agent.provider.choose_key(f"TinyFish · Web search and fetch ({status})", "tinyfish", None)
+    if choice is None:
         return
-    client = AsyncTinyFish(api_key=key, timeout=TIMEOUT)
-    host.add_tool(WebSearchTool(client))
-    host.add_tool(WebFetchTool(client, min(host.config.max_output_chars, FETCH_CHARS)))
+    client = AsyncTinyFish(api_key=choice.key.get_secret_value(), timeout=TIMEOUT) if choice.key else None
+    if search:
+        tools.remove(WebSearchTool.name)
+        tools.remove(WebFetchTool.name)
+    if client:
+        _install(tools, client, agent.config.max_output_chars)
+    agent.bus.emit(WebToolsChanged(enabled=client is not None))
+    if search:
+        await search.close()
