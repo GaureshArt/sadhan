@@ -7,6 +7,7 @@ from rich.console import Console
 from .credentials import ProviderKeys
 from .event import (
     ContextCompacted,
+    CostReported,
     ErrorOccurred,
     Event,
     GaugeReported,
@@ -90,6 +91,8 @@ class CliRenderer:
             print(plain("\n".join(f"/{name}" for name in event.names) or "No project skills installed."))
         elif isinstance(event, SkillInvoked):
             print(plain(f"Using skill /{event.name}"))
+        elif isinstance(event, CostReported):
+            print(f"Run {event.summary}")
         elif isinstance(event, TokenUsageReported):
             print(
                 f"Tokens IN:{event.prompt_tokens} / OUT: {event.completion_tokens} | "

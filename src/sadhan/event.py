@@ -131,6 +131,27 @@ class TokenUsageReported(Event):
     total_completion_tokens: int = 0
 
 
+class CostReported(Event):
+    type: Literal["cost_reported"] = "cost_reported"
+    spent: float
+    limit: float | None
+    estimated: bool
+    incomplete: bool
+
+    @property
+    def summary(self) -> str:
+        if self.incomplete and not self.spent:
+            return "cost unknown"
+        amount = f"${self.spent:.6g}"
+        if self.estimated:
+            amount = "~" + amount
+        if self.incomplete:
+            return f"known cost {amount} (partial)"
+        if self.limit is None:
+            return f"cost {amount}"
+        return f"cost {amount}/${self.limit:g} (${max(0, self.limit - self.spent):.6g} left)"
+
+
 class GaugeReported(Event):
     type: Literal["gauge_reported"] = "gauge_reported"
     context_tokens: int = 0

@@ -222,7 +222,7 @@ Limits reset when you start a new run. Steering shares the current run's remaini
 | `--timeout` | Elapsed seconds during the agent run, including tools, approvals and retry delays |
 | `--max-cost` | USD threshold for starting another model request, including summarization |
 
-Sadhan checks reported response costs or a LiteLLM estimate. If neither is available, the run stops. A request can exceed the threshold before its cost is known. Failed or interrupted requests can also incur charges without reporting usage. Set a separate spending limit on your provider key for billing protection.
+Sadhan tracks cost per run, including summarization and response corrections, even without a spending limit. The model receives the running total and any remaining budget each step. The terminal displays updated totals after requests. A `~` marks totals that include LiteLLM estimates. If pricing is unavailable, uncapped runs continue with an unknown or partial total. With `--max-cost`, missing pricing stops the run. A request can exceed the threshold before its cost is known. Failed or interrupted requests can also incur charges without reporting usage. Set a separate spending limit on your provider key for billing protection.
 
 ### When a model reply fails
 

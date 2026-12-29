@@ -18,6 +18,7 @@ from textual.widgets import Collapsible, Link, OptionList, Static, TextArea
 from .agent import STEERING_SKIP
 from .event import (
     ContextCompacted,
+    CostReported,
     ErrorOccurred,
     GaugeReported,
     ImagesSkipped,
@@ -260,7 +261,7 @@ class TerminalUI(App):
         self.busy = False
         self.activity = ""
         self.frame = 0
-        self.context = ""
+        self.context = self.cost = ""
         self.commands = {}
         self.command_matches = []
         self.reply = None
@@ -335,7 +336,7 @@ class TerminalUI(App):
     def show_session(self):
         self.home_screen.remove_class("welcome")
         self.input_box.placeholder = "Add instructions while Sadhan works" if self.active_task else "Add a follow-up"
-        self.footer_info.update(plain(self.model + self.context))
+        self.footer_info.update(plain(self.model + self.cost + self.context))
 
     def append(self, widget):
         self.show_session()
@@ -495,7 +496,7 @@ class TerminalUI(App):
                 self.unsaved_session = None
                 self.save_warning.display = False
             self.log_view.remove_children()
-            self.context = ""
+            self.context = self.cost = ""
             self.reply = self.thinking = None
             self.reply_text = self.reasoning_text = ""
             self.tools.clear()
@@ -508,7 +509,7 @@ class TerminalUI(App):
             self.push_screen(ModelPicker(event), self.select_model)
         elif isinstance(event, ModelChanged):
             self.model = event.model if event.effort == "default" else f"{event.model} · {event.effort}"
-            self.context = ""
+            self.context = self.cost = ""
             self.notice(f"{event.model} · effort {event.effort}")
         elif isinstance(event, ReasoningDelta):
             if self.thinking is None:
@@ -539,6 +540,9 @@ class TerminalUI(App):
             self.reply = None
             self.reply_text = ""
         elif isinstance(event, StepStarted):
+            if event.step == 1:
+                self.cost = ""
+                self.footer_info.update(plain(self.model + self.context))
             self.thinking = None
             self.reasoning_text = ""
             self.activity = "Working"
@@ -563,9 +567,12 @@ class TerminalUI(App):
                 self.push_screen(SkillPicker(self.root, event.names), self.insert_skill)
             else:
                 self.notice("No project skills installed.")
+        elif isinstance(event, CostReported):
+            self.cost = f"   ·   {event.summary}"
+            self.footer_info.update(plain(self.model + self.cost + self.context))
         elif isinstance(event, GaugeReported) and event.context_window:
             self.context = f"   ·   ~{event.context_tokens:,} / {event.context_window:,} tokens ({event.context_tokens / event.context_window:.0%})"
-            self.footer_info.update(plain(self.model + self.context))
+            self.footer_info.update(plain(self.model + self.cost + self.context))
         elif isinstance(event, ContextCompacted):
             self.notice(f"Context compacted · {event.before_tokens} → {event.after_tokens} tokens")
         if isinstance(event, MessageCommitted):

@@ -4,7 +4,18 @@ from collections import deque
 import httpx
 from litellm.exceptions import APIConnectionError, AuthenticationError, ContextWindowExceededError, Timeout
 
-from .event import ErrorOccurred, EventBus, MessageCommitted, RunFinished, StepStarted, TextDelta, TokenUsageReported, ToolFinished, ToolStarted
+from .event import (
+    CostReported,
+    ErrorOccurred,
+    EventBus,
+    MessageCommitted,
+    RunFinished,
+    StepStarted,
+    TextDelta,
+    TokenUsageReported,
+    ToolFinished,
+    ToolStarted,
+)
 from .images import MAX_IMAGES, ImageBlock
 from .mentions import file_context, filter_images, image_paths
 from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Message, TextBlock, ToolResultBlock
@@ -139,11 +150,18 @@ class Agent:
             for message in prepared:
                 self._commit(message, self._steering.popleft().text, steering=True)
 
+    def _cost_status(self) -> CostReported | None:
+        return getattr(self.provider, "cost_status", None)
+
     async def _step(self):
         await self._prepare_step()
         seconds_left = self._deadline - asyncio.get_running_loop().time() if self._deadline is not None else None
         reminder = self._progress.reminder(
-            self.config, self.state.step, seconds_left=seconds_left, context=getattr(self.compactor, "context_usage", None)
+            self.config,
+            self.state.step,
+            seconds_left=seconds_left,
+            context=getattr(self.compactor, "context_usage", None),
+            cost=self._cost_status(),
         )
         if self._correction:
             reminder += "\n" + self._correction
@@ -165,6 +183,9 @@ class Agent:
             if partial_text:
                 self._commit(Message(role="assistant", content=[TextBlock(text="".join(partial_text))]))
             raise
+        finally:
+            if cost := self._cost_status():
+                self.bus.emit(cost)
         if chat_result.usage:
             self.state.record_usage(prompt_tokens=chat_result.usage.prompt_tokens, completion_tokens=chat_result.usage.completion_tokens)
             self.bus.emit(
@@ -269,7 +290,7 @@ class Agent:
         self._correction = None
         self._correction_count = 0
         self._is_step_tool_failed = False
-        if getattr(self.config, "max_cost", None) is not None:
+        if self.config.max_cost is not None or hasattr(self.provider, "reset_budget"):
             self.provider.reset_budget(self.config.max_cost)
         timeout = getattr(self.config, "timeout", None)
         self._steering = deque()

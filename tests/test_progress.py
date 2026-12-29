@@ -41,7 +41,8 @@ def test_reminder_is_transient_and_resets_between_requests(tmp_path):
     read = ToolUseBlock(id="1", name="read_file", input={"path": "a"})
     inspect = ChatResult(message=Message(role="assistant", content=[read, read.model_copy(update={"id": "2"})]))
     done = ChatResult(message=Message(role="assistant", content=[TextBlock(text="done")]))
-    provider = AsyncMock()
+    provider = AsyncMock(spec=["chat"])
+    provider.chat = AsyncMock()
     provider.chat.side_effect = [inspect] * 2 + [done, done]
     agent = Agent(provider=provider, config=Config(max_steps=3, max_tool_calls=5, timeout=60), tools=tools, hooks=[])
     assert asyncio.run(agent.run("explain")) == done.message

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from .config import Config
+from .event import CostReported
 from .messages import ToolResultBlock, ToolUseBlock
 
 
@@ -21,7 +22,13 @@ class RunProgress:
             self.edits += 1
 
     def reminder(
-        self, config: Config, step: int, *, seconds_left: float | None = None, context: tuple[int, int] | None = None
+        self,
+        config: Config,
+        step: int,
+        *,
+        seconds_left: float | None = None,
+        context: tuple[int, int] | None = None,
+        cost: CostReported | None = None,
     ) -> str:
         remaining = config.max_steps - step
         fields = [f"Step {step}/{config.max_steps} ({remaining} after this)"]
@@ -36,6 +43,10 @@ class RunProgress:
         if seconds_left is not None and config.timeout is not None:
             fields.append(f"{max(0, seconds_left):.1f}s left")
             low |= seconds_left <= config.timeout * 0.1
+        if cost:
+            fields.append(cost.summary)
+            if cost.limit is not None:
+                low |= cost.spent >= cost.limit * 0.9
         if context:
             used, window = context
             fields.append(f"context ~{used}/{window} tokens")

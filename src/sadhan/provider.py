@@ -14,6 +14,7 @@ import litellm
 from litellm import acompletion, stream_chunk_builder, token_counter
 from pydantic import BaseModel, SecretStr, ValidationError
 
+from .event import CostReported
 from .images import MAX_IMAGES, ImageBlock
 from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
 
@@ -104,10 +105,9 @@ class Provider:
 
 class LiteLLMProvider(Provider):
     def __init__(self, model: str, api_base: str | None = None) -> None:
-        self.max_cost: float | None = None
+        self.reset_budget(None)
         self.max_output_tokens: int | None = None
         self.token_defaults: tuple[int | None, int | None] | None = None
-        self.spent = 0.0
         self.model: str = model
         self.initial_model = model
         self.initial_base = api_base
@@ -204,9 +204,15 @@ class LiteLLMProvider(Provider):
             return None
         return parsed if isinstance(parsed, dict) else None
 
-    def reset_budget(self, max_cost: float) -> None:
+    def reset_budget(self, max_cost: float | None) -> None:
         self.max_cost = max_cost
         self.spent = 0.0
+        self._estimated = False
+        self._incomplete = False
+
+    @property
+    def cost_status(self) -> CostReported:
+        return CostReported(spent=self.spent, limit=self.max_cost, estimated=self._estimated, incomplete=self._incomplete)
 
     def check_budget(self) -> None:
         if self.max_cost is not None and self.spent >= self.max_cost:
@@ -220,7 +226,8 @@ class LiteLLMProvider(Provider):
                     cost = getattr(getattr(chunk, "usage", None), "cost", None)
                     if cost is not None:
                         break
-            if cost is None:
+            estimated = cost is None
+            if estimated:
                 if self._collect_usage(response) is None:
                     raise ValueError
                 cost = litellm.completion_cost(completion_response=response, model=self.model)
@@ -228,7 +235,11 @@ class LiteLLMProvider(Provider):
             if not math.isfinite(cost) or cost < 0:
                 raise ValueError
         except Exception:
-            raise CostLimitError("Cannot determine request cost. Stopping because --max-cost is set.") from None
+            self._incomplete = True
+            if self.max_cost is not None:
+                raise CostLimitError("Cannot determine request cost. Stopping because --max-cost is set.") from None
+            return
+        self._estimated |= estimated
         self.spent += cost
 
     def _collect_usage(self, response: Any) -> Usage | None:
@@ -249,8 +260,7 @@ class LiteLLMProvider(Provider):
         kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True, "max_retries": 0}
         if self.max_output_tokens is not None:
             kwargs["max_tokens"] = self.max_output_tokens
-        if self.max_cost is not None:
-            kwargs["stream_options"] = {"include_usage": True}
+        kwargs["stream_options"] = {"include_usage": True}
         chunks = []
         if self.api_key:
             kwargs["api_key"] = self.api_key.get_secret_value()
@@ -279,8 +289,7 @@ class LiteLLMProvider(Provider):
 
         if response is None:
             raise RuntimeError("Model returned an empty stream")
-        if self.max_cost is not None:
-            self._charge(response, chunks)
+        self._charge(response, chunks)
         return ChatResult(message=self._from_response(response), usage=self._collect_usage(response))
 
     def estimate_tokens(self, messages: list[Message], tools: list[dict], system_prompt: str | None) -> int:
