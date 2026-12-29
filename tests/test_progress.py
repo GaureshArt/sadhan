@@ -54,3 +54,21 @@ def test_reminder_is_transient_and_resets_between_requests(tmp_path):
     assert all("[Run status]" not in message.text for message in agent.state.messages)
     note = provider.chat.await_args.kwargs["messages"][-1].text
     assert "Step 1/3" in note and "tool calls 0/5" in note
+
+
+def test_changed_evidence_edits_and_steering_clear_repeat_guidance():
+    progress = RunProgress()
+    read = ToolUseBlock(id="1", name="read_file", input={"path": "a"})
+    result = ToolResultBlock(tool_use_id="1", content="a")
+    progress.record([read], [result])
+    progress.record([read], [result])
+    assert "Repeated" in progress.guidance
+    progress.record([read], [result.model_copy(update={"content": "b"})])
+    assert not progress.guidance
+    progress.record([ToolUseBlock(id="2", name="write_file", input={"path": "b"})], [ToolResultBlock(tool_use_id="2", content="ok")])
+    assert "Review the diff" in progress.guidance
+    progress.record([read], [result])
+    assert not progress.guidance
+    progress.redirect()
+    progress.record([read], [result])
+    assert not progress.guidance and progress.edits == 1

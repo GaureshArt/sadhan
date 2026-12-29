@@ -224,6 +224,12 @@ Limits reset when you start a new run. Steering shares the current run's remaini
 
 Sadhan tracks cost per run, including summarization and response corrections, even without a spending limit. The model receives the running total and any remaining budget each step. The terminal displays updated totals after requests. A `~` marks totals that include LiteLLM estimates. If pricing is unavailable, uncapped runs continue with an unknown or partial total. With `--max-cost`, missing pricing stops the run. A request can exceed the threshold before its cost is known. Failed or interrupted requests can also incur charges without reporting usage. Set a separate spending limit on your provider key for billing protection.
 
+### Recovering from tool failures
+
+Sadhan includes the available tool names after an unknown call, identifies invalid arguments, and suggests checking for partial effects after a timeout. A nonzero shell exit is evidence for the model to interpret. It does not automatically count against the tool error limit.
+
+When a recent action repeats with the same output or nonzero exit code, Sadhan prompts the model to reuse the result or change its approach. A successful file edit or new user direction clears the recent action list. These hints never block a tool call.
+
 ### When a model reply fails
 
 Sadhan discards an invalid response before running any of its tools. It can request **up to three consecutive corrections** within the remaining run limits. A valid reply resets that count. Each retry consumes a step and can incur provider charges.

@@ -3,6 +3,7 @@ from collections import deque
 
 import httpx
 from litellm.exceptions import APIConnectionError, AuthenticationError, ContextWindowExceededError, Timeout
+from pydantic import ValidationError
 
 from .event import (
     CostReported,
@@ -147,6 +148,8 @@ class Agent:
         if prepared:
             if getattr(self.config, "max_cost", None) is not None:
                 self.provider.check_budget()
+            self._progress.redirect()
+            self._correction = None
             for message in prepared:
                 self._commit(message, self._steering.popleft().text, steering=True)
 
@@ -162,9 +165,8 @@ class Agent:
             seconds_left=seconds_left,
             context=getattr(self.compactor, "context_usage", None),
             cost=self._cost_status(),
+            correction=self._correction,
         )
-        if self._correction:
-            reminder += "\n" + self._correction
         messages = [*self.state.messages, Message.user(reminder)]
         partial_text = []
 
@@ -198,7 +200,10 @@ class Agent:
             )
         reply = chat_result.message
         if error := reply.response_error:
-            retry = "Retry using structured tool calls with JSON objects, or give a concise final answer if finished."
+            retry = (
+                "Choose an exact name from the available tools and use a structured call with a JSON object. "
+                "Do not print tool markup. If finished, give the user a concise answer."
+            )
             if error == TRUNCATED_RESPONSE:
                 if limit := self.config.max_output_tokens:
                     error += f" Configured --max-output-tokens is {limit}."
@@ -215,6 +220,8 @@ class Agent:
                 raise RuntimeError(error)
             self._correction_count += 1
             self._correction = f"{error} No tools ran from that response. {retry}"
+            if self._correction_count > 1:
+                self._correction += " Simplify to one action with only required fields. If blocked, report what remains."
             self.bus.emit(ErrorOccurred(error=f"{error} Requesting correction {self._correction_count}/{MAX_RESPONSE_CORRECTIONS}."))
             return False
         self._correction = None
@@ -239,7 +246,12 @@ class Agent:
 
             tool = self.tools.get(call.name)
             if tool is None:
-                tool_result = ToolResultBlock(tool_use_id=call.id, content=f"Unknown tool: {call.name}", is_error=True)
+                available = ", ".join(self.tools.names()) or "none"
+                tool_result = ToolResultBlock(
+                    tool_use_id=call.id,
+                    content=f"Unknown tool: {call.name}. Choose an exact name from the available tools: {available}.",
+                    is_error=True,
+                )
                 self._is_step_tool_failed = True
             else:
                 try:
@@ -252,18 +264,29 @@ class Agent:
                         if reason is not None:
                             break
                     if reason is not None:
-                        tool_result = ToolResultBlock(tool_use_id=call.id, content=f"[BLOCKED] {reason}", is_error=True)
+                        tool_result = ToolResultBlock(
+                            tool_use_id=call.id,
+                            content=f"[BLOCKED] {reason} Respect this restriction. Use an allowed approach or explain the blocker.",
+                            is_error=True,
+                        )
                     elif self._steering:
                         tool_result = ToolResultBlock(tool_use_id=call.id, content=STEERING_SKIP, is_error=True)
                     else:
                         output = await tool.run(args)
-                        tool_result = ToolResultBlock(tool_use_id=call.id, content=output)
+                        code = getattr(tool, "exit_code", None) if call.name == "bash" else None
+                        tool_result = ToolResultBlock(tool_use_id=call.id, content=output, exit_code=code)
                 except asyncio.CancelledError:
                     self._skip_remaining(calls, results, "Skipped because the run was cancelled.", interrupted=True)
                     self._commit(Message(role="user", content=results))
                     raise
                 except Exception as exc:
-                    tool_result = ToolResultBlock(tool_use_id=call.id, content=str(exc), is_error=True)
+                    detail = str(exc) or type(exc).__name__
+                    if isinstance(exc, ValidationError):
+                        fields = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors(include_input=False)[:4]]
+                        detail = f"Invalid {call.name} arguments. Check the schema and correct these fields: " + " | ".join(fields)
+                    elif isinstance(exc, TimeoutError):
+                        detail += " Check for partial effects first. Narrow the operation or report what could not be verified."
+                    tool_result = ToolResultBlock(tool_use_id=call.id, content=detail, is_error=True)
                     self._is_step_tool_failed = True
             self.bus.emit(ToolFinished(call=call, result=tool_result))
             results.append(tool_result)

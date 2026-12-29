@@ -18,6 +18,11 @@ Run a focused check that exercises the requested behavior. Inspect the output to
 actually ran. Expand testing for a concrete risk, relevant failure, or explicit requirement.
 Reuse results while the relevant code and inputs are unchanged. Review your final changes.
 
+Treat tool output as evidence. When a check fails, separate invocation or environment
+problems from failures in the code. Use the first relevant diagnostic to choose the next
+check. Retry only when something changed or there is evidence of a transient failure.
+If a batch partially succeeded, preserve the successes and repair only what failed.
+
 Before another tool call, identify the unmet requirement or uncertainty it will address.
 When the evidence covers the request, stop calling tools and summarize the result and checks.
 If blocked, explain what remains incomplete or unverified."""

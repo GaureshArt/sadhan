@@ -101,3 +101,30 @@ def test_mixed_failures_share_limit_but_get_specific_corrections(tmp_path):
     assert "truncated" in length_retry and "single JSON object" not in length_retry
     assert "missing its tool name" in name_retry
     assert len(agent.state.messages) == 1
+
+
+def test_bad_schema_and_unknown_tools_give_specific_feedback(tmp_path):
+    missing = NS(id="2", function=NS(name="save", arguments="{}"))
+    agent = make_agent(tmp_path, [reply(calls=[write('{"content":"private data"}'), missing]), reply("done")])
+    assert asyncio.run(agent.run("create a")).text == "done"
+    invalid, unknown = agent.state.messages[2].content
+    assert "schema" in invalid.content and "path" in invalid.content and "private data" not in invalid.content
+    assert "Unknown tool: save" in unknown.content and "write_file" in unknown.content
+    assert "Correct only the failed part" in agent.provider.chat.await_args.kwargs["messages"][-1].text
+
+
+def test_repeated_bad_replies_simplify_then_yield_to_final_step(tmp_path):
+    invalid = reply(calls=[write("{")])
+    agent = make_agent(tmp_path, [invalid, invalid, invalid, reply("blocked")], steps=4)
+    assert asyncio.run(agent.run("create a")).text == "blocked"
+    first, second, last = [req.kwargs["messages"][-1].text for req in agent.provider.chat.await_args_list[1:]]
+    assert "Simplify" not in first and "Simplify" in second
+    assert "Answer now without tools" in last and "Resend" not in last
+
+
+def test_denied_call_does_not_suggest_bypassing_hook(tmp_path):
+    agent = make_agent(tmp_path, [reply(calls=[write('{"path":"a","content":"ok"}')]), reply("blocked")])
+    agent.hooks.append(AsyncMock(return_value="user declined"))
+    assert asyncio.run(agent.run("create a")).text == "blocked"
+    assert "Respect this restriction" in agent.state.messages[2].content[0].content
+    assert not (tmp_path / "a").exists()

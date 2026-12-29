@@ -46,9 +46,11 @@ class BashTool(Tool):
     def __init__(self, shell: PersistentShell, timeout: float) -> None:
         self.shell = shell
         self.timeout = timeout
+        self.exit_code: int | None = None
 
     async def run(self, args: BashParams) -> str:
         output, code = await self.shell.run(args.command, self.timeout)
+        self.exit_code = code
         if code == 0:
             return output if output.strip() else "[exit code: 0, no output]"
         status = f"[exit code: {code}]"

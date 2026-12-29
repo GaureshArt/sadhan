@@ -25,6 +25,7 @@ class ToolResultBlock(BaseModel):
     tool_use_id: str
     content: str
     is_error: bool = False
+    exit_code: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 Block = Annotated[TextBlock | ImageBlock | ToolResultBlock | ToolUseBlock, Field(discriminator="type")]
