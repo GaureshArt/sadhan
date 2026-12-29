@@ -136,15 +136,18 @@ class Agent:
         if prepared:
             if getattr(self.config, "max_cost", None) is not None:
                 self.provider.check_budget()
-            self._progress.rounds = 0
             for message in prepared:
                 self._commit(message, self._steering.popleft().text, steering=True)
 
     async def _step(self):
         await self._prepare_step()
-        messages = self.state.messages
-        if reminder := self._correction or self._progress.reminder():
-            messages = [*messages, Message.user(reminder)]
+        seconds_left = self._deadline - asyncio.get_running_loop().time() if self._deadline is not None else None
+        reminder = self._progress.reminder(
+            self.config, self.state.step, seconds_left=seconds_left, context=getattr(self.compactor, "context_usage", None)
+        )
+        if self._correction:
+            reminder += "\n" + self._correction
+        messages = [*self.state.messages, Message.user(reminder)]
         partial_text = []
 
         def on_delta(delta):
@@ -206,11 +209,11 @@ class Agent:
                 self._skip_remaining(calls, results, STEERING_SKIP)
                 break
             limit = getattr(self.config, "max_tool_calls", None)
-            if limit is not None and self._tool_calls >= limit:
+            if limit is not None and self._progress.tool_calls >= limit:
                 self._skip_remaining(calls, results, "Skipped because the tool call limit was reached.")
                 self._commit(Message(role="user", content=results))
                 raise RuntimeError(f"Tool call limit reached ({limit}).")
-            self._tool_calls += 1
+            self._progress.tool_calls += 1
             self.bus.emit(ToolStarted(call=call))
 
             tool = self.tools.get(call.name)
@@ -265,7 +268,6 @@ class Agent:
         self._progress = RunProgress()
         self._correction = None
         self._correction_count = 0
-        self._tool_calls = 0
         self._is_step_tool_failed = False
         if getattr(self.config, "max_cost", None) is not None:
             self.provider.reset_budget(self.config.max_cost)
@@ -273,7 +275,8 @@ class Agent:
         self._steering = deque()
         try:
             self._commit(Message.user(user_query, images), original_prompt)
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout(timeout) as timer:
+                self._deadline = timer.when()
                 return await self._run_steps()
         except TimeoutError:
             self._stop(f"Run timed out after {timeout:g}s.")

@@ -132,10 +132,11 @@ def test_streaming_steer_precedes_dispatch_or_completion(tmp_path, first):
 
     agent = make_agent(tmp_path, chat)
     assert asyncio.run(agent.run("start")) == DONE.message
-    assert len(requests) == 2 and requests[1][-1] == Message.user("read only")
+    assert len(requests) == 2 and requests[1][-2] == Message.user("read only")
+    assert "Step 2/" in requests[1][-1].text
     assert not (tmp_path / "output").exists()
     if first.message.tool_uses:
-        assert requests[1][-2].content[0].is_error
+        assert requests[1][-3].content[0].is_error
 
 
 def test_instruction_during_approval_prevents_dispatch(tmp_path):
@@ -196,12 +197,12 @@ def test_new_input_during_compaction_keeps_both_messages(tmp_path):
             return [Message.user("summary"), *messages[1:]]
 
     async def chat(messages, **kwargs):
-        if len(messages) == 1:
+        if agent.state.step == 1:
             agent.steer("first")
         return DONE
 
     agent = make_agent(tmp_path, chat)
-    agent.compactor = AsyncMock()
+    agent.compactor = AsyncMock(context_usage=None)
     agent.compactor.maybe_compact.side_effect = compact
     assert asyncio.run(agent.run("start")) == DONE.message
     assert [m.text for m in agent.state.messages] == ["summary", "Done", "first", "second", "Done"]

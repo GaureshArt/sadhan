@@ -211,6 +211,8 @@ Use `--no-web` to omit both tools. Use `--no-files` to omit the built-in file to
 sadhan --max-steps 50 --max-tool-calls 80 --timeout 900 --max-cost 0.05 "Fix the failing test"
 ```
 
+Each agent step receives a temporary status note with the current step, remaining steps, tool calls, and any configured tool or time budget. It includes estimated context use when available. The note stays out of saved history. As limits approach, Sadhan prompts the model to prioritize verification and leave time to answer.
+
 Limits reset when you start a new run. Steering shares the current run's remaining limits. One step is one agent iteration, including a retry. A step can request several tools. The default is 100 steps. The other limits are optional.
 
 | Flag | Limit per run |

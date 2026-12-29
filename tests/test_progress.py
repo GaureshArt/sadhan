@@ -10,22 +10,28 @@ from sadhan.tools.files import ReadFile
 from sadhan.tools.registry import ToolRegistry
 
 
-def test_edit_resets_reminder_only_after_a_real_change():
-    progress = RunProgress(rounds=5)
+def test_only_confirmed_changes_count():
+    progress = RunProgress()
     edit = ToolUseBlock(id="1", name="edit_file", input={"old_text": "x", "new_text": "x"})
     result = ToolResultBlock(tool_use_id="1", content="Already identical")
     progress.record([edit], [result])
-    assert "question" in progress.reminder()
     edit.input["new_text"] = "y"
     progress.record([edit], [result.model_copy(update={"is_error": True})])
-    assert not progress.edited and not progress.reminder()
+    assert progress.edits == 0
     progress.record([edit], [ToolResultBlock(tool_use_id="1", content="Edited")])
-    assert progress.edited and progress.rounds == 0
+    assert progress.edits == 1
 
-    read = ToolUseBlock(id="2", name="read_file", input={"path": "a"})
-    for step in range(1, 12):
-        progress.record([read, read], [result, result])
-        assert bool(progress.reminder()) == (step in {3, 11})
+
+def test_guidance_tracks_tightest_limit():
+    progress = RunProgress(tool_calls=4)
+    config = Config(max_steps=20, max_tool_calls=10, timeout=100)
+    note = progress.reminder(config, 4, seconds_left=8, context=(500, 1000))
+    assert "8.0s left" in note and "context ~500/1000" in note and "Prioritize" in note
+    assert "Prioritize" not in progress.reminder(config, 4, seconds_left=80)
+    assert "Prioritize" in progress.reminder(config, 19)
+    assert "Answer now" in progress.reminder(config, 20)
+    progress.tool_calls = 10
+    assert "Answer now" in progress.reminder(config, 5)
 
 
 def test_reminder_is_transient_and_resets_between_requests(tmp_path):
@@ -33,13 +39,17 @@ def test_reminder_is_transient_and_resets_between_requests(tmp_path):
     tools = ToolRegistry()
     tools.add(ReadFile(tmp_path, 100))
     read = ToolUseBlock(id="1", name="read_file", input={"path": "a"})
-    inspect = ChatResult(message=Message(role="assistant", content=[read]))
+    inspect = ChatResult(message=Message(role="assistant", content=[read, read.model_copy(update={"id": "2"})]))
     done = ChatResult(message=Message(role="assistant", content=[TextBlock(text="done")]))
     provider = AsyncMock()
-    provider.chat.side_effect = [inspect] * 6 + [done, done]
-    agent = Agent(provider=provider, config=Config(), tools=tools, hooks=[])
+    provider.chat.side_effect = [inspect] * 2 + [done, done]
+    agent = Agent(provider=provider, config=Config(max_steps=3, max_tool_calls=5, timeout=60), tools=tools, hooks=[])
     assert asyncio.run(agent.run("explain")) == done.message
-    assert "question" in provider.chat.await_args.kwargs["messages"][-1].text
+    notes = [call.kwargs["messages"][-1].text for call in provider.chat.await_args_list]
+    assert "Step 1/3 (2 after this)" in notes[0] and "s left" in notes[0]
+    assert "tool calls 2/5 (3 left)" in notes[1]
+    assert "tool calls 4/5 (1 left)" in notes[2] and "Answer now" in notes[2]
     assert asyncio.run(agent.run("again")) == done.message
-    assert all("question" not in message.text for message in agent.state.messages)
-    assert provider.chat.await_args.kwargs["messages"] is agent.state.messages
+    assert all("[Run status]" not in message.text for message in agent.state.messages)
+    note = provider.chat.await_args.kwargs["messages"][-1].text
+    assert "Step 1/3" in note and "tool calls 0/5" in note

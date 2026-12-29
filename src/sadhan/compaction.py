@@ -136,6 +136,7 @@ class Compactor:
         self.bus = bus
         self.window = resolve_context_window(config)
         self._disabled = False
+        self.context_usage: tuple[int, int] | None = None
         if self.window is None:
             logger.warning("context window unknown for %s; pass --context-window to enable compaction", config.model)
 
@@ -143,6 +144,7 @@ class Compactor:
         if self.window is None:
             return None
         used = self.provider.estimate_tokens(messages, tools, self.config.system_prompt)
+        self.context_usage = (used, self.window)
         self.bus.emit(GaugeReported(context_tokens=used, context_window=self.window))
         if self._disabled or used < self.window * self.config.compact_at:
             return None
@@ -166,6 +168,7 @@ class Compactor:
             logger.warning("compaction did not shrink context (%d -> %d); disabled", used, after)
             return None
 
+        self.context_usage = (after, self.window)
         self.bus.emit(ContextCompacted(before_tokens=used, after_tokens=after, replaced_messages=len(head), fallback=not summary))
         return fresh
 
