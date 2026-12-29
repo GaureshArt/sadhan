@@ -2,8 +2,14 @@
 
 import asyncio
 import os
+import stat
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
-from .images import MAX_BYTES, MIMES
+from .images import MAX_BYTES, MIMES, SUFFIXES, ImageBlock
+
+FILE_TYPES = ("text/uri-list", "x-special/gnome-copied-files", "application/x-kde4-urilist")
+TEXT_TYPES = ("utf8_string", "text/plain", "string")
 
 
 def _backends():
@@ -29,20 +35,64 @@ async def _read(args, limit):
             await proc.communicate()
 
 
-async def read_clipboard() -> bytes | str | None:
-    """Prefer actual image data over the text or URL often offered alongside it."""
-    async with asyncio.timeout(3):
+def _image_paths(data: bytes) -> tuple[Path, ...]:
+    """Only file-manager formats can request local files. Plain text stays text."""
+    paths = []
+    for line in data.decode(errors="replace").splitlines():
+        if not line or line.startswith("#") or line in ("copy", "cut"):
+            continue
+        uri = urlsplit(line)
+        if uri.scheme != "file" or uri.netloc.lower() not in ("", "localhost") or uri.query or uri.fragment:
+            return ()
+        path = Path(unquote(uri.path))
+        if not path.is_absolute() or path.suffix.lower() not in SUFFIXES or not str(path).isprintable():
+            return ()
+        paths.append(path)
+    return tuple(dict.fromkeys(paths))
+
+
+def load_clipboard_images(paths: tuple[Path, ...]) -> list[ImageBlock]:
+    images = []
+    for path in paths:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+                    raise ValueError("Choose regular image files up to 8 MiB each.")
+                images.append(ImageBlock.from_bytes(path.name, stream.read(MAX_BYTES + 1)))
+        except OSError:
+            raise ValueError("Cannot open a copied image file. Check that it still exists or copy the image directly.") from None
+    return images
+
+
+async def read_clipboard() -> bytes | str | tuple[Path, ...] | None:
+    """Accept raw pixels, explicit local image file lists and ordinary text."""
+    seen = set()
+    async with asyncio.timeout(5):
         for targets, reader in _backends():
             types = (await _read(targets, 65536)).decode(errors="replace").splitlines()
             offered = {mime.split(";")[0].strip().lower(): mime for mime in types}
-            for mime in (*MIMES, "image/jpg", "utf8_string", "text/plain", "string"):
+            seen.update(offered)
+            for mime in (*MIMES, "image/jpg", *FILE_TYPES, *TEXT_TYPES):
                 if mime not in offered:
                     continue
                 data = await _read([*reader, offered[mime]], MAX_BYTES)
-                if data:
-                    return data if mime.startswith("image/") else data.decode(errors="replace")
-            if types:
-                raise ValueError("Clipboard has no readable image or text.")
+                if not data:
+                    continue
+                if mime.startswith("image/"):
+                    return data
+                if mime in FILE_TYPES:
+                    if paths := _image_paths(data):
+                        return paths
+                    continue
+                return data.decode(errors="replace")
+    if seen.intersection(FILE_TYPES):
+        raise ValueError("Copy only local PNG, JPEG, WebP or GIF files, or use Copy Image.")
+    if seen.intersection((*MIMES, "image/jpg", *TEXT_TYPES)):
+        raise ValueError("Clipboard advertised an image or text but returned no data. Copy it again from the source.")
+    if seen:
+        raise ValueError("Unsupported clipboard format. Use Copy Image or copy a local PNG, JPEG, WebP or GIF file.")
     return None
 
 

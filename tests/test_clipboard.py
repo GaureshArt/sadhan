@@ -111,3 +111,60 @@ def test_copy_embedded_image_from_chat(tmp_path, monkeypatch):
             assert app.focused is app.input_box
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("mime", ["text/uri-list", "application/x-kde4-urilist", "x-special/gnome-copied-files"])
+def test_ctrl_v_file_manager_images(tmp_path, monkeypatch, mime):
+    paths = [tmp_path / "Screenshot #1.png", tmp_path / "second.PNG"]
+    for path in paths:
+        path.write_bytes(png())
+    prefix = "copy\n" if mime.startswith("x-special") else "# comment\r\n"
+    files = (prefix + "\r\n".join(path.as_uri() for path in paths) + "\r\n").encode()
+    targets = f"application/x-kde-cutselection\n{mime}\ntext/plain\n".encode()
+    monkeypatch.setattr(clipboard, "_backends", lambda: [(["types"], ["read"])])
+    read = AsyncMock(side_effect=[targets, files])
+    monkeypatch.setattr(clipboard, "_read", read)
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = []
+    app.provider = SimpleNamespace(supports_vision=True)
+
+    async def check():
+        async with app.run_test() as pilot:
+            await pilot.press("ctrl+v")
+            assert [image.name for image in app.attachments] == [path.name for path in paths]
+            assert app.image_bar.display and not app.input_box.value
+            assert read.await_args.args[0] == ["read", mime]
+
+    asyncio.run(check())
+
+
+def test_file_copy_is_explicit_local_and_atomic(tmp_path, monkeypatch):
+    path = tmp_path / "test.png"
+    path.write_bytes(png())
+    uri = path.as_uri()
+    assert not clipboard._image_paths(b"file://other-host/test.png")
+    assert not clipboard._image_paths(b"https://example.invalid/test.png")
+    assert not clipboard._image_paths(b"file:///tmp/a.txt")
+    monkeypatch.setattr(clipboard, "_backends", lambda: [(["types"], ["read"])])
+    monkeypatch.setattr(clipboard, "_read", AsyncMock(side_effect=[b"text/plain", uri.encode()]))
+    assert asyncio.run(clipboard.read_clipboard()) == uri
+    link = tmp_path / "link.png"
+    link.symlink_to(path)
+    with pytest.raises(ValueError, match="Cannot open"):
+        clipboard.load_clipboard_images((path, link))
+
+
+def test_empty_image_transfer_falls_back_to_file_list(tmp_path, monkeypatch):
+    path = tmp_path / "image.png"
+    monkeypatch.setattr(clipboard, "_backends", lambda: [(["types"], ["read"])])
+    read = AsyncMock(side_effect=[b"image/png\ntext/uri-list", b"", path.as_uri().encode()])
+    monkeypatch.setattr(clipboard, "_read", read)
+    assert asyncio.run(clipboard.read_clipboard()) == (path,)
+
+
+def test_unusable_wayland_formats_fall_back_to_x11(monkeypatch):
+    monkeypatch.setattr(clipboard, "_backends", lambda: [(["wayland"], ["read"]), (["x11"], ["read"])])
+    raw = png()
+    read = AsyncMock(side_effect=[b"application/x-qt-image", b"image/png", raw])
+    monkeypatch.setattr(clipboard, "_read", read)
+    assert asyncio.run(clipboard.read_clipboard()) == raw

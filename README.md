@@ -189,7 +189,7 @@ Choose a vision model with `/models`. Sadhan checks LiteLLM’s vision flag or t
 | Project image | Type `@screen.png` | Include `@screen.png` in the prompt |
 | Clipboard image | Press **Ctrl+V** | Save the image in the project and mention it with `@` |
 
-With a vision model, send an image alone or combine images and text. For example, try **Compare @before.png with @"screens/after login.png" and explain why the button moved.** Clipboard images can be attached before selecting a vision model. If vision support is unavailable or unknown, the TUI keeps the draft and offers **Choose vision model**. Unsupported project image mentions are skipped with a notice.
+With a vision model, send an image alone or combine images and text. For example, try **Compare @before.png with @"screens/after login.png" and explain why the button moved.** Ctrl+V accepts raw images and local image files copied together from a file manager. Files are attached as a single batch. Plain text paths stay text. Clipboard images can be attached before selecting a vision model. If vision support is unavailable or unknown, the TUI keeps the draft and offers **Choose vision model**. Unsupported project image mentions are skipped with a notice.
 
 Click an attachment label to select it, then press **Ctrl+C** to copy the image. With no selection, Ctrl+C copies the latest attachment. You can also click an embedded image label in the transcript and press Ctrl+C. Click **×** to remove a draft image, or press **Backspace** at the start of the prompt to remove the last attachment. Press Enter to send. You can also attach images while steering.
 

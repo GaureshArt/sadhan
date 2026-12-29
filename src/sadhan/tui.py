@@ -17,7 +17,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Collapsible, Link, OptionList, Static, TextArea
 
 from .agent import STEERING_SKIP
-from .clipboard import read_clipboard, write_clipboard
+from .clipboard import load_clipboard_images, read_clipboard, write_clipboard
 from .event import (
     ContextCompacted,
     CostReported,
@@ -539,18 +539,22 @@ class TerminalUI(App):
                     self.input_box.replace(text, *self.input_box.selection, maintain_selection_offset=False)
                     return
                 value = data_bytes(value.strip())
-            if len(self.attachments) >= MAX_IMAGES:
+            count = len(value) if isinstance(value, tuple) else 1
+            if len(self.attachments) + count > MAX_IMAGES:
                 self.notice(f"Attach up to {MAX_IMAGES} images per prompt.")
                 return
-            name = f"clipboard-{next(self.image_numbers)}.png"
-            image = await asyncio.to_thread(ImageBlock.from_bytes, name, value)
+            if isinstance(value, tuple):
+                images = await asyncio.to_thread(load_clipboard_images, value)
+            else:
+                name = f"clipboard-{next(self.image_numbers)}.png"
+                images = [await asyncio.to_thread(ImageBlock.from_bytes, name, value)]
         except (OSError, TimeoutError):
             self.notice("The desktop clipboard did not respond. Try copying again.")
             return
         except ValueError as exc:
             self.notice(str(exc))
             return
-        self.attachments.append(image)
+        self.attachments.extend(images)
         self.selected_image = None
         self.show_attachments()
 
