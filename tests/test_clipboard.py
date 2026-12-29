@@ -1,0 +1,113 @@
+import asyncio
+from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from PIL import Image
+
+from sadhan import clipboard
+from sadhan.images import MAX_IMAGES, data_bytes
+from sadhan.tui import TerminalUI
+
+
+def png(color="blue"):
+    buf = BytesIO()
+    Image.new("RGB", (3, 3), color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("desktop", ["wayland", "x11"])
+def test_desktop_clipboard_formats(monkeypatch, desktop):
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.setenv("WAYLAND_DISPLAY" if desktop == "wayland" else "DISPLAY", "test")
+    monkeypatch.setattr(clipboard.os, "access", lambda path, mode: True)
+    raw = png()
+    read = AsyncMock(side_effect=[b"text/plain\nimage/png\n", raw, b"text/plain;charset=utf-8\n", "héllo".encode()])
+    monkeypatch.setattr(clipboard, "_read", read)
+    assert asyncio.run(clipboard.read_clipboard()) == raw
+    assert read.await_args_list[1].args[0][-1] == "image/png"
+    assert asyncio.run(clipboard.read_clipboard()) == "héllo"
+    proc = SimpleNamespace(returncode=0, communicate=AsyncMock())
+    spawn = AsyncMock(return_value=proc)
+    monkeypatch.setattr(clipboard.asyncio, "create_subprocess_exec", spawn)
+    assert asyncio.run(clipboard.write_clipboard(raw))
+    assert spawn.await_args.args[-1] == "image/png"
+    proc.communicate.assert_awaited_with(raw)
+    assert asyncio.run(clipboard.write_clipboard("hello"))
+    proc.communicate.assert_awaited_with(b"hello")
+
+
+def test_ctrl_c_v_images_text_and_vision_switch(tmp_path, monkeypatch):
+    app = TerminalUI(tmp_path, "test/model")
+    app.provider = SimpleNamespace(supports_vision=False)
+    app.history = []
+    app.submit_prompt = AsyncMock()
+    read = AsyncMock(side_effect=[png(), "hello\r\nworld", png("red")])
+    write = AsyncMock(return_value=True)
+    monkeypatch.setattr("sadhan.tui.read_clipboard", read)
+    monkeypatch.setattr("sadhan.tui.write_clipboard", write)
+
+    async def check():
+        async with app.run_test(size=(90, 32)) as pilot:
+            await pilot.press("ctrl+v")
+            assert len(app.attachments) == 1 and app.image_bar.display
+            first = app.attachments[0]
+            await pilot.press("ctrl+c")
+            write.assert_awaited_once_with(data_bytes(first.url))
+            await pilot.press("ctrl+v")
+            assert app.input_box.value == "hello\nworld"
+            await pilot.press("shift+left", "ctrl+c")
+            write.assert_awaited_with("d")
+            await pilot.press("right", "ctrl+v", "enter")
+            assert len(app.attachments) == 2 and app.input_box.value == "hello\nworld"
+            app.submit_prompt.assert_not_awaited()
+            app.action_select_image(0)
+            await pilot.press("ctrl+c")
+            write.assert_awaited_with(data_bytes(first.url))
+            images = tuple(app.attachments)
+            app.provider.supports_vision = True
+            await pilot.press("enter")
+            await pilot.pause()
+            app.submit_prompt.assert_awaited_once_with("hello\nworld", images=images)
+            assert not app.attachments and not app.selected_image
+
+    asyncio.run(check())
+
+
+def test_paste_text_replaces_selection_at_image_limit(tmp_path, monkeypatch):
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = []
+    app.provider = SimpleNamespace(supports_vision=True)
+    read = AsyncMock(side_effect=[png()] * (MAX_IMAGES + 1) + ["z"])
+    monkeypatch.setattr("sadhan.tui.read_clipboard", read)
+
+    async def check():
+        async with app.run_test() as pilot:
+            await pilot.press(*(["ctrl+v"] * (MAX_IMAGES + 1)))
+            assert len(app.attachments) == MAX_IMAGES
+            await pilot.press("a", "b", "shift+left", "ctrl+v")
+            assert app.input_box.value == "az"
+
+    asyncio.run(check())
+
+
+def test_copy_embedded_image_from_chat(tmp_path, monkeypatch):
+    from sadhan.images import ImageBlock
+    from sadhan.messages import Message
+
+    app = TerminalUI(tmp_path, "test/model")
+    image = ImageBlock.from_bytes("clipboard-1.png", png())
+    app.history = [Message.user("inspect", (image,))]
+    write = AsyncMock(return_value=True)
+    monkeypatch.setattr("sadhan.tui.write_clipboard", write)
+
+    async def check():
+        async with app.run_test() as pilot:
+            await pilot.click(".image-label")
+            await pilot.press("ctrl+c")
+            write.assert_awaited_once_with(data_bytes(image.url))
+            assert app.focused is app.input_box
+
+    asyncio.run(check())

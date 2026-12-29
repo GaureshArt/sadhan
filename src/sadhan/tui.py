@@ -17,6 +17,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Collapsible, Link, OptionList, Static, TextArea
 
 from .agent import STEERING_SKIP
+from .clipboard import read_clipboard, write_clipboard
 from .event import (
     ContextCompacted,
     CostReported,
@@ -41,7 +42,7 @@ from .event import (
     ToolStarted,
     WebToolsChanged,
 )
-from .images import IMAGE_COLOR, MAX_IMAGES, SUFFIXES, ImageBlock, clipboard_image, data_bytes, preview
+from .images import IMAGE_COLOR, MAX_IMAGES, SUFFIXES, ImageBlock, data_bytes, preview
 from .key_picker import KeyPicker
 from .mentions import MENTION, PARTIAL_MENTION, format_mention, image_paths, matching_paths
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
@@ -240,6 +241,26 @@ class RequestLine(Static):
         self.notify("Path copied", timeout=1)
 
 
+class ImageLabel(Static, can_focus=True):
+    """A local transcript image can be selected independently of draft attachments."""
+
+    def __init__(self, image):
+        self.image = image
+        super().__init__(Text(f"{IMAGE_ICON} Image · {plain(image.name)}", style=IMAGE_COLOR), classes="image-label")
+
+    async def on_key(self, event: events.Key):
+        if event.key == "ctrl+c":
+            event.stop()
+            event.prevent_default()
+            await self.app.copy_selection(self.image)
+            self.app.input_box.focus()
+        elif event.key == "ctrl+v":
+            event.stop()
+            event.prevent_default()
+            self.app.input_box.focus()
+            await self.app.paste_clipboard()
+
+
 class Prompt(TextArea):
     """Multiline editor with explicit submission and a fresh undo stack per draft."""
 
@@ -247,11 +268,6 @@ class Prompt(TextArea):
         def __init__(self, value: str):
             super().__init__()
             self.value = value
-
-    class PasteImage(Message):
-        def __init__(self, url=None):
-            super().__init__()
-            self.url = url
 
     def get_line(self, line_index):
         line = super().get_line(line_index)
@@ -280,7 +296,7 @@ class Prompt(TextArea):
     def cursor_position(self):
         return self.document.get_index_from_location(self.cursor_location)
 
-    def on_key(self, event: events.Key):
+    async def on_key(self, event: events.Key):
         # Some terminals report Shift+A as a modified key without printable text.
         # Let TextArea handle insertion, selection replacement and undo exactly once.
         if re.fullmatch(r"shift\+[a-zA-Z]", event.key):
@@ -291,7 +307,9 @@ class Prompt(TextArea):
         if event.key == "enter":
             self.post_message(self.Submitted(self.text))
         elif event.key == "ctrl+v":
-            self.post_message(self.PasteImage())
+            await self.app.paste_clipboard()
+        elif event.key == "ctrl+c":
+            await self.app.copy_selection()
         elif event.key in ("shift+enter", "ctrl+j"):
             self.replace("\n", *self.selection, maintain_selection_offset=False)
         elif event.key == "ctrl+d":
@@ -301,11 +319,11 @@ class Prompt(TextArea):
         event.prevent_default()
         event.stop()
 
-    def on_paste(self, event: events.Paste):
+    async def on_paste(self, event: events.Paste):
         event.stop()
-        if event.text.strip().startswith("data:image/"):
+        if not event.text or event.text.strip().startswith("data:image/"):
             event.prevent_default()
-            self.post_message(self.PasteImage(event.text.strip()))
+            await self.app.paste_clipboard(event.text.strip() or None)
             return
         event.text = plain(event.text.replace("\r\n", "\n").replace("\r", "\n"))
 
@@ -343,6 +361,7 @@ class TerminalUI(App):
         self.steer = None
         self.pending: list[str] = []
         self.attachments: list[ImageBlock] = []
+        self.selected_image: ImageBlock | None = None
         self.image_numbers = count(1)
         self.pending_images: list[tuple[ImageBlock, ...]] = []
         self.prompts: deque[str] = deque(maxlen=100)
@@ -446,45 +465,93 @@ class TerminalUI(App):
             self.notices.append(text)
 
     def show_attachments(self):
+        if not self.attachments:
+            self.selected_image = None
         self.image_bar.display = bool(self.attachments)
         labels = Text()
         for index, image in enumerate(self.attachments):
-            tag = Text(f" {IMAGE_ICON} Image · {plain(image.name)}  × ", style=f"bold {IMAGE_COLOR} on #29243a")
-            labels.append(tag.on(click=f"app.remove_image({index})"))
+            style = "bold reverse" if self.selected_image is image else f"bold {IMAGE_COLOR} on #29243a"
+            tag = Text(f" {IMAGE_ICON} Image · {plain(image.name)} ", style=style)
+            labels.append(tag.on(click=f"app.select_image({index})"))
+            labels.append(Text(" × ", style=style).on(click=f"app.remove_image({index})"))
             labels.append("  ")
-        labels.append("Click × to remove", style="dim")
+        if self.attachments and hasattr(self, "provider") and not self.provider.supports_vision:
+            labels.append(Text("Choose vision model", style="underline").on(click="app.pick_vision()"))
+        else:
+            labels.append("Ctrl+C copy · × remove", style="dim")
         self.image_bar.update(labels)
+
+    def action_pick_vision(self):
+        if not self.busy:
+            self.run_selection("/models")
+
+    def action_select_image(self, index):
+        self.selected_image = self.attachments[index]
+        self.show_attachments()
+        self.input_box.focus()
 
     def action_remove_image(self, index):
         if 0 <= index < len(self.attachments):
-            self.attachments.pop(index)
+            if self.attachments.pop(index) is self.selected_image:
+                self.selected_image = None
             self.show_attachments()
             self.input_box.focus()
 
-    @on(Prompt.PasteImage)
-    async def paste_image(self, event):
-        if self.screen is not self.home_screen or self.focused is not self.input_box:
-            return
-        if len(self.attachments) >= MAX_IMAGES:
-            self.notice(f"Attach up to {MAX_IMAGES} images per prompt.")
+    async def copy_selection(self, image=None):
+        text = None
+        if image is None:
+            text = self.input_box.selected_text or self.screen.get_selected_text()
+            image = self.selected_image or (self.attachments[-1] if self.attachments else None)
+        if not text and not image:
+            self.notify("Select text or an attached image to copy.")
             return
         try:
-            data = data_bytes(event.url) if event.url else await clipboard_image()
-            if data is None:
+            if text:
+                copied = await write_clipboard(text)
+            else:
+                data = data_bytes(image.url)
+                if not image.url.startswith("data:image/png;"):
+                    converted = await asyncio.to_thread(ImageBlock.from_bytes, image.name, data)
+                    data = data_bytes(converted.url)
+                copied = await write_clipboard(data)
+        except (OSError, TimeoutError, ValueError):
+            copied = False
+        if not copied:
+            if not text:
+                self.notice("Cannot copy image. Check wl-copy on Wayland or xclip on X11.")
+                return
+            self.copy_to_clipboard(text)
+        self.notify("Text copied" if text else "Image copied", timeout=1)
+
+    async def paste_clipboard(self, value=None):
+        try:
+            if value is None:
+                value = await read_clipboard()
+            if value is None:
                 if self.clipboard:
                     self.input_box.action_paste()
                 else:
-                    self.notice("No clipboard image found. Use wl-paste on Wayland, xclip on X11 or @path.")
+                    self.notice("Cannot read clipboard. Check wl-paste on Wayland or xclip on X11.")
                 return
-            if not self.provider.supports_vision:
-                self.notice(ImagesSkipped().reason)
+            if isinstance(value, str):
+                if not value.strip().startswith("data:image/"):
+                    text = plain(value.replace("\r\n", "\n").replace("\r", "\n"))
+                    self.input_box.replace(text, *self.input_box.selection, maintain_selection_offset=False)
+                    return
+                value = data_bytes(value.strip())
+            if len(self.attachments) >= MAX_IMAGES:
+                self.notice(f"Attach up to {MAX_IMAGES} images per prompt.")
                 return
             name = f"clipboard-{next(self.image_numbers)}.png"
-            image = await asyncio.to_thread(ImageBlock.from_bytes, name, data)
-        except (OSError, ValueError, TimeoutError):
-            self.notice("Cannot paste image. Use PNG, JPEG, WebP or GIF up to 8 MiB and 16 megapixels.")
+            image = await asyncio.to_thread(ImageBlock.from_bytes, name, value)
+        except (OSError, TimeoutError):
+            self.notice("The desktop clipboard did not respond. Try copying again.")
+            return
+        except ValueError as exc:
+            self.notice(str(exc))
             return
         self.attachments.append(image)
+        self.selected_image = None
         self.show_attachments()
 
     def show_images(self, message):
@@ -498,13 +565,15 @@ class TerminalUI(App):
                 if any(image.name in (path, Path(path).name) for path in mentioned):
                     continue
             label = f"{IMAGE_ICON} Image · {plain(image.name)}"
-            if message.role == "user":
-                self.append(Static(Text(label, style=IMAGE_COLOR), classes="image-label"))
-            elif image.url.startswith("https://"):
-                self.append(Link(label, url=image.url))
+            if image.url.startswith("https://"):
+                if message.role == "user":
+                    self.append(Static(Text(label, style=IMAGE_COLOR), classes="image-label"))
+                else:
+                    self.append(Link(label, url=image.url))
             else:
-                self.append(Static(Text(label, style=IMAGE_COLOR), classes="image-label"))
-                self.append(Static(preview(image, min(64, self.size.width - 8))))
+                self.append(ImageLabel(image))
+                if message.role != "user":
+                    self.append(Static(preview(image, min(64, self.size.width - 8))))
 
     def replay(self, message):
         if message.role == "user" and message.text:
@@ -620,6 +689,7 @@ class TerminalUI(App):
         elif isinstance(event, ModelChanged):
             self.model = event.model if event.effort == "default" else f"{event.model} · {event.effort}"
             self.context = self.cost = ""
+            self.show_attachments()
             self.notice(f"{event.model} · effort {event.effort}")
         elif isinstance(event, ReasoningDelta):
             if self.thinking is None:
@@ -838,8 +908,16 @@ class TerminalUI(App):
         images = tuple(self.attachments)
         if not query and not images:
             return
+        if images and query == "/models" and not self.busy:
+            self.input_box.value = ""
+            self.close_commands()
+            self.action_pick_vision()
+            return
         if images and query.startswith(("!", "/")):
-            self.notice("Click each image or press Backspace at the start of the prompt to remove images before running a command.")
+            self.notice("Remove attached images before running this command.")
+            return
+        if images and not self.provider.supports_vision:
+            self.notice("Draft kept. Choose a vision model to send images or remove them with ×.")
             return
         if "\n" in event.value and not query.startswith(("/", "!")):
             query = event.value

@@ -171,7 +171,7 @@ Sadhan lets the current tool or model response finish, skips any tools from that
 
 In the terminal UI, **Enter** sends the prompt. **Ctrl+J** inserts a new line. **Shift+Enter** also works in terminals that report it separately from Enter.
 
-Use your terminal's paste shortcut (often Ctrl+Shift+V on Linux). With bracketed paste, Sadhan inserts the entire block at the cursor or replaces the selection, keeping indentation and line breaks. Review it before pressing Enter. The editor grows to eight visible lines, then scrolls. These controls also work while steering.
+Use **Ctrl+C** to copy selected text and **Ctrl+V** to paste text or an image. Your terminal's normal paste shortcut also works for text. With bracketed paste, Sadhan inserts the entire block at the cursor or replaces the selection, keeping indentation and line breaks. Review it before pressing Enter. The editor grows to eight visible lines, then scrolls. These controls also work while steering.
 
 ### Recall a prompt
 
@@ -189,11 +189,11 @@ Choose a vision model with `/models`. Sadhan checks LiteLLM’s vision flag or t
 | Project image | Type `@screen.png` | Include `@screen.png` in the prompt |
 | Clipboard image | Press **Ctrl+V** | Save the image in the project and mention it with `@` |
 
-With a vision model, send an image alone or combine images and text. For example, try **Compare @before.png with @"screens/after login.png" and explain why the button moved.** With a text-only model or unknown image support, Sadhan skips the images, displays a notice and sends any remaining text. An image-only prompt then makes no model request.
+With a vision model, send an image alone or combine images and text. For example, try **Compare @before.png with @"screens/after login.png" and explain why the button moved.** Clipboard images can be attached before selecting a vision model. If vision support is unavailable or unknown, the TUI keeps the draft and offers **Choose vision model**. Unsupported project image mentions are skipped with a notice.
 
-Click a purple label such as `[clipboard-1.png ×]` to remove that image, or press **Backspace** at the start of the prompt to remove the last attachment. Press Enter to send. You can also attach images while steering.
+Click an attachment label to select it, then press **Ctrl+C** to copy the image. With no selection, Ctrl+C copies the latest attachment. You can also click an embedded image label in the transcript and press Ctrl+C. Click **×** to remove a draft image, or press **Backspace** at the start of the prompt to remove the last attachment. Press Enter to send. You can also attach images while steering.
 
-Clipboard images require `wl-paste` from `wl-clipboard` on Wayland or `xclip` on X11. Use your terminal's normal paste shortcut for text. If the terminal intercepts Ctrl+V, save the image in the project and type **“Explain the layout issue in @screen.png”**. Project image mentions also work in plain mode and one-shot prompts. They use the file approval hooks and are disabled by `--no-files`.
+Desktop clipboard access uses `wl-paste` and `wl-copy` from `wl-clipboard` on Wayland or `xclip` on X11. If the terminal intercepts Ctrl+V, save the image in the project and type **“Explain the layout issue in @screen.png”**. Project image mentions also work in plain mode and one-shot prompts. They use the file approval hooks and are disabled by `--no-files`.
 
 - Attach up to four PNG, JPEG, WebP or GIF images per prompt, each up to 8 MiB and 16 megapixels. Sadhan sends the first frame as PNG, removes embedded metadata and limits the longest edge to 2,048 pixels. The resulting PNG must also fit within 8 MiB.
 - When a chat model returns an image, Sadhan displays a colored terminal preview for embedded images or a link for HTTPS results. It doesn't fetch remote images automatically.

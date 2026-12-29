@@ -17,6 +17,8 @@ Screen { background: #111416; color: #e7ecec; padding: 0 2; }
 .answer { margin: 1 0; }
 #activity { height: 1; }
 #queued { height: 1; text-overflow: ellipsis; }
+ImageLabel { width: auto; padding: 0 1; }
+ImageLabel:focus { background: #403554; }
 #images { height: auto; color: #b49afb; }
 .hint { height: auto; }
 Collapsible { border: none; background: transparent; padding: 0; margin: 0; }

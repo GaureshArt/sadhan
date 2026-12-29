@@ -1,8 +1,6 @@
 """Bounded raster images for messages, the Linux clipboard and terminal previews."""
 
-import asyncio
 import base64
-import os
 from io import BytesIO
 from typing import Literal
 from urllib.parse import urlsplit
@@ -104,35 +102,3 @@ def preview(block: ImageBlock, width: int = 64) -> Text:
             bottom = "#" + bytes(rgb.getpixel((x, min(y + 1, image.height - 1)))).hex()
             result.append("▀", style=f"{top} on {bottom}")
     return result
-
-
-async def clipboard_image() -> bytes | None:
-    if os.getenv("WAYLAND_DISPLAY") and os.access("/usr/bin/wl-paste", os.X_OK):
-        command = ["/usr/bin/wl-paste", "--no-newline", "--type"]
-        targets = ["/usr/bin/wl-paste", "--list-types"]
-    elif os.getenv("DISPLAY") and os.access("/usr/bin/xclip", os.X_OK):
-        command = ["/usr/bin/xclip", "-selection", "clipboard", "-o", "-t"]
-        targets = [*command, "TARGETS"]
-    else:
-        return None
-
-    async def read(args, limit):
-        proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        try:
-            data = bytearray()
-            while chunk := await proc.stdout.read(65536):
-                data.extend(chunk)
-                if len(data) > limit:
-                    raise ValueError("Clipboard image is too large.")
-            return bytes(data) if await proc.wait() == 0 else b""
-        finally:
-            if proc.returncode is None:
-                proc.kill()
-                await proc.communicate()
-
-    async with asyncio.timeout(3):
-        offered = (await read(targets, 65536)).decode(errors="replace").splitlines()
-        for mime in MIMES:
-            if mime in offered:
-                return await read([*command, mime], MAX_BYTES)
-    return None
