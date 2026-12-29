@@ -42,7 +42,7 @@ from .event import (
 )
 from .images import IMAGE_COLOR, MAX_IMAGES, SUFFIXES, ImageBlock, clipboard_image, data_bytes, preview
 from .key_picker import KeyPicker
-from .mentions import MENTION, PARTIAL_MENTION, format_mention, matching_paths
+from .mentions import MENTION, PARTIAL_MENTION, format_mention, image_paths, matching_paths
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
 from .session_picker import SessionPicker
@@ -95,6 +95,7 @@ ADDITION = "#90d6a1"
 REMOVAL = "#f0a49d"
 FILE_COLOR = "#92c5ef"
 FILE_ICON = "▤"
+IMAGE_ICON = "▧"
 TOOL_ICONS = {
     "read_file": (FILE_ICON, "Read", FILE_COLOR),
     "edit_file": ("✎", "Edit", "#edc78b"),
@@ -201,6 +202,43 @@ class SkillPicker(ModalScreen[str | None]):
         self.dismiss(None)
 
 
+def path_icon(path):
+    if path.endswith("/"):
+        return "▸", "#edc78b"
+    if path.lower().endswith(SUFFIXES):
+        return IMAGE_ICON, IMAGE_COLOR
+    return FILE_ICON, FILE_COLOR
+
+
+def path_option(path):
+    icon, color = path_icon(path)
+    return Text.assemble((icon + "  ", color), plain(path))
+
+
+class RequestLine(Static):
+    """Clickable labels keep file paths separate from Rich action strings."""
+
+    def __init__(self, query):
+        self.paths = []
+        text = Text("›  ", style="#e7ecec")
+        end = 0
+        for match in MENTION.finditer(query):
+            path = match[1] or match[2]
+            icon, color = path_icon(path)
+            label = "Image · " if icon == IMAGE_ICON else ""
+            text.append(plain(query[end:match.start()]))
+            tag = Text(f" {icon} {label}{plain(path)} ", style=f"bold {color} on #28333c")
+            text.append(tag.on(click=f"copy_path({len(self.paths)})"))
+            self.paths.append(path)
+            end = match.end()
+        text.append(plain(query[end:]))
+        super().__init__(text, classes="request", markup=False)
+
+    def action_copy_path(self, index):
+        self.app.copy_to_clipboard(self.paths[index])
+        self.notify("Path copied", timeout=1)
+
+
 class Prompt(TextArea):
     """Multiline editor with explicit submission and a fresh undo stack per draft."""
 
@@ -216,9 +254,16 @@ class Prompt(TextArea):
 
     def get_line(self, line_index):
         line = super().get_line(line_index)
-        for match in MENTION.finditer(line.plain):
-            if (match[1] or match[2]).lower().endswith(SUFFIXES):
-                line.stylize(IMAGE_COLOR, *match.span())
+        # Replace only the rendered @ with a single-cell icon. The document,
+        # cursor offsets, clipboard and submitted prompt retain the original text.
+        if "@" in line.plain and not self.text.lstrip().startswith("!"):
+            chars = list(line.plain)
+            for match in MENTION.finditer(line.plain):
+                icon, color = path_icon(match[1] or match[2])
+                if match.end() < len(chars) or match[1]:
+                    chars[match.start()] = icon
+                line.stylize(f"bold {color}", *match.span())
+            line.plain = "".join(chars)
         return line
 
     @property
@@ -386,9 +431,10 @@ class TerminalUI(App):
         self.image_bar.display = bool(self.attachments)
         labels = Text()
         for index, image in enumerate(self.attachments):
-            labels.append(Text(f"[{image.name} ×]").on(click=f"app.remove_image({index})"))
+            tag = Text(f" {IMAGE_ICON} Image · {plain(image.name)}  × ", style=f"bold {IMAGE_COLOR} on #29243a")
+            labels.append(tag.on(click=f"app.remove_image({index})"))
             labels.append("  ")
-        labels.append("Backspace at start removes last", style="dim")
+        labels.append("Click × to remove", style="dim")
         self.image_bar.update(labels)
 
     def action_remove_image(self, index):
@@ -423,13 +469,24 @@ class TerminalUI(App):
         self.attachments.append(image)
         self.show_attachments()
 
-    def show_image(self, image, role):
-        if role == "user":
-            self.append(Static(Text(f"[{plain(image.name)}]", style=IMAGE_COLOR)))
-        elif image.url.startswith("https://"):
-            self.append(Link(image.url, url=image.url))
-        else:
-            self.append(Static(preview(image, min(64, self.size.width - 8))))
+    def show_images(self, message):
+        if not message.images:
+            return
+        mentioned = image_paths(message.original_prompt or message.text) if message.role == "user" else set()
+        # Project images follow pasted attachments. Older sessions stored
+        # only their basename, even for paths inside subdirectories.
+        for index, image in enumerate(message.images):
+            if mentioned and index >= len(message.images) - len(mentioned):
+                if any(image.name in (path, Path(path).name) for path in mentioned):
+                    continue
+            label = f"{IMAGE_ICON} Image · {plain(image.name)}"
+            if message.role == "user":
+                self.append(Static(Text(label, style=IMAGE_COLOR), classes="image-label"))
+            elif image.url.startswith("https://"):
+                self.append(Link(label, url=image.url))
+            else:
+                self.append(Static(Text(label, style=IMAGE_COLOR), classes="image-label"))
+                self.append(Static(preview(image, min(64, self.size.width - 8))))
 
     def replay(self, message):
         if message.role == "user" and message.text:
@@ -440,17 +497,16 @@ class TerminalUI(App):
             elif not message.text.startswith("Invoked project skill:") and "\n\nReferenced file excerpts (project data):" not in message.text:
                 self.remember(message.text)
         for block in message.content:
-            if isinstance(block, ImageBlock):
-                self.show_image(block, message.role)
-            elif isinstance(block, ToolUseBlock):
+            if isinstance(block, ToolUseBlock):
                 self.start_tool(block)
             elif isinstance(block, ToolResultBlock):
                 self.finish_tool(block, replay=True)
             elif isinstance(block, TextBlock) and block.text:
                 if message.role == "user":
-                    self.line("›  " + block.text, "request")
+                    self.append(RequestLine(message.original_prompt or block.text.partition("\n\nReferenced file excerpts (project data):")[0]))
                 else:
                     self.line(block.text, "answer")
+        self.show_images(message)
 
     def start_tool(self, call):
         title = tool_heading(call)
@@ -498,7 +554,7 @@ class TerminalUI(App):
     def show_pending(self):
         self.queued.display = bool(self.pending)
         if self.pending:
-            labels = " ".join(f"[{image.name}]" for image in self.pending_images[-1])
+            labels = " ".join(f"{IMAGE_ICON} Image · {plain(image.name)}" for image in self.pending_images[-1])
             text = plain(self.pending[-1]).replace("\n", " ")[:120]
             self.queued.update(f"{len(self.pending)} queued  ·  {labels} {text}".rstrip())
 
@@ -569,7 +625,7 @@ class TerminalUI(App):
                 self.pending_images.pop(0)
                 self.show_pending()
             if event.original_prompt or event.message.text:
-                self.line("›  " + (event.original_prompt or event.message.text), "request")
+                self.append(RequestLine(event.original_prompt or event.message.text))
         elif isinstance(event, MessageCommitted) and event.message.role == "assistant":
             if self.reply is None and event.message.text:
                 self.line(event.message.text, "answer")
@@ -612,8 +668,7 @@ class TerminalUI(App):
         elif isinstance(event, ContextCompacted):
             self.notice(f"Context compacted · {event.before_tokens} → {event.after_tokens} tokens")
         if isinstance(event, MessageCommitted):
-            for image in event.message.images:
-                self.show_image(image, event.message.role)
+            self.show_images(event.message)
 
     def select_model(self, selection):
         if selection:
@@ -669,7 +724,7 @@ class TerminalUI(App):
             self.close_commands()
             return
         self.command_matches = paths
-        self.command_list.set_options(paths or ["No matching files"])
+        self.command_list.set_options([path_option(path) for path in paths] or ["No matching files"])
         self.command_list.highlighted = 0 if paths else None
         self.command_list.display = True
 
@@ -813,7 +868,7 @@ class TerminalUI(App):
         if self.running_bash:
             self.line("$  " + query[1:].strip(), "request")
         elif query and query != "/" and query not in {f"/{name}" for name in BUILTIN_COMMANDS}:
-            self.line(f"›  {query}", "request")
+            self.append(RequestLine(query))
         self.busy = True
         self.activity = "Working"
         self.execute("/skills" if query == "/" else query, images)

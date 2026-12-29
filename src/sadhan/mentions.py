@@ -40,7 +40,7 @@ def project_image(root, path):
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_BYTES:
                 raise ValueError("Choose a regular image file up to 8 MiB with a single link.")
-            return ImageBlock.from_bytes(name, stream.read(MAX_BYTES + 1))
+            return ImageBlock.from_bytes(path, stream.read(MAX_BYTES + 1))
 
 
 async def file_context(agent, query, *, images=None):

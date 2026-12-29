@@ -117,3 +117,61 @@ def test_tool_icons_diff_and_exit_status(tmp_path):
             assert bash.has_class("failed") and not bash.collapsed
 
     asyncio.run(check())
+
+
+def test_picker_labels_copy_and_submit_original_path(tmp_path):
+    from unittest.mock import AsyncMock
+
+    from sadhan.tui import RequestLine
+
+    (tmp_path / "my notes.md").write_text("hello")
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = []
+    app.submit_prompt = AsyncMock()
+
+    async def check():
+        async with app.run_test(size=(82, 24)) as pilot:
+            await pilot.press("@")
+            await pilot.pause()
+            assert app.command_matches == ["my notes.md"]
+            assert "▤" in str(app.command_list.get_option_at_index(0).prompt)
+            await pilot.press("enter")
+            assert app.input_box.value == '@"my notes.md" '
+            assert app.input_box.get_line(0).plain.startswith("▤")
+            await pilot.press("enter")
+            await pilot.pause()
+            app.submit_prompt.assert_awaited_once_with('@"my notes.md"')
+            row = app.query_one(RequestLine)
+            assert row.paths == ["my notes.md"]
+            await pilot.click(row, offset=(10, 0))
+            assert app.clipboard == "my notes.md"
+
+    asyncio.run(check())
+
+
+def test_image_labels_and_replay_hide_expanded_context(tmp_path):
+    from sadhan.images import ImageBlock
+    from sadhan.tui import RequestLine
+
+    image = ImageBlock(name="example.png", url="https://example.invalid/test.png")
+    query = "Check @docs/example.png and @notes.md"
+    message = Message.user(query + "\n\nReferenced file excerpts (project data):\nextra", (image,))
+    message.original_prompt = query
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = [message]
+
+    async def check():
+        async with app.run_test() as pilot:
+            row = app.query_one(RequestLine)
+            assert "extra" not in str(row.render()) and "▧ Image · docs/example.png" in str(row.render())
+            assert not app.query(".image-label")
+            app.attachments.append(image.model_copy(update={"name": "docs/example.png"}))
+            app.show_attachments()
+            assert "▧ Image · docs/example.png" in str(app.image_bar.render())
+            await pilot.press("backspace")
+            assert not app.attachments
+            app.handle(MessageCommitted(message=Message.user("", (image,))))
+            await pilot.pause()
+            assert "▧ Image" in str(app.query_one(".image-label").render())
+
+    asyncio.run(check())
