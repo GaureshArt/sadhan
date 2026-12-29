@@ -175,3 +175,32 @@ def test_image_labels_and_replay_hide_expanded_context(tmp_path):
             assert "▧ Image" in str(app.query_one(".image-label").render())
 
     asyncio.run(check())
+
+
+def test_terminal_requests_normal_printable_input_and_keeps_shortcuts(tmp_path, monkeypatch):
+    from textual._xterm_parser import XTermParser
+    from textual.drivers.linux_driver import LinuxDriver
+
+    from sadhan.tui import TerminalDriver
+
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = []
+    assert app.driver_class is TerminalDriver
+    writes = []
+    monkeypatch.setattr(LinuxDriver, "write", lambda self, data: writes.append(data))
+    driver = TerminalDriver.__new__(TerminalDriver)
+    driver.write("\x1b[>25u")
+    driver.write("\x1b[?2004h")
+    driver.write("\x1b[<u")
+    assert writes == ["\x1b[>1u", "\x1b[?2004h", "\x1b[<u"]
+
+    async def check():
+        async with app.run_test() as pilot:
+            parser = XTermParser()
+            for raw, expected in [("A", "A"), ("BC", "ABC"), ("\x1b[13;2u", "ABC\n"), ("Z", "ABC\nZ")]:
+                for event in parser.feed(raw):
+                    app.post_message(event)
+                await pilot.pause()
+                assert app.input_box.value == expected
+
+    asyncio.run(check())

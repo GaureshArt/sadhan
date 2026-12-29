@@ -11,6 +11,7 @@ from rich.text import Text
 from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.containers import Container, VerticalScroll
+from textual.drivers.linux_driver import LinuxDriver
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Collapsible, Link, OptionList, Static, TextArea
@@ -309,10 +310,27 @@ class Prompt(TextArea):
         event.text = plain(event.text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
+class TerminalDriver(LinuxDriver):
+    """Keep printable input on the terminal's normal text path."""
+
+    def write(self, data: str) -> None:
+        # Textual requests Kitty flags 1 | 8 | 16 (all keys plus associated
+        # text). Some terminals lose the first character after a modifier.
+        # Request only shortcut disambiguation, keeping the same push/pop
+        # pair on startup, suspend and resume. Leave other writes untouched.
+        if data == "\x1b[>25u":
+            data = "\x1b[>1u"
+        super().write(data)
+
+
 class TerminalUI(App):
     CSS_PATH = "tui.tcss"
     BINDINGS = [("ctrl+d,ctrl+q", "quit", "Quit"), ("escape", "cancel_run", "Cancel run")]
     ENABLE_COMMAND_PALETTE = False
+
+    def get_driver_class(self):
+        driver = super().get_driver_class()
+        return TerminalDriver if driver is LinuxDriver else driver
 
     def __init__(self, root: Path, model: str):
         super().__init__()
