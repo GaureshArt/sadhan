@@ -134,7 +134,7 @@ export function FieldNotes() {
         <h2>Try it in your terminal</h2>
         <div className="shortcuts">
           {[
-            ["Quick start", ""], ["Core concepts", "concepts/"],
+            ["Quick start", ""], ["Agent architecture", "concepts/#architecture"],
             ["Models & API keys", "models/"], ["Slash commands", "commands/"],
             ["Project skills", "skills/"], ["CLI reference", "cli/"],
           ].map(([label, path]) => (

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1060" height="510" viewBox="0 0 1060 510" role="img" aria-labelledby="title description">
   <title id="title">How Sadhan runs a coding task</title>
-  <desc id="description">The terminal sends a prompt to the agent. The agent exchanges messages with a model through LiteLLM, checks tool calls through hooks and feeds results back into the next step. Events update the terminal and committed messages go to the session recorder.</desc>
+  <desc id="description">The terminal sends a prompt to the agent. The agent adds a temporary progress note, checks replies and sends valid tool calls through hooks. The provider can carry reasoning across tool calls in memory. Events update the terminal and committed messages go to the session recorder.</desc>
   <defs>
     <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
       <circle cx="11" cy="11" r="1.25" fill="#dcd8ee"/>
@@ -84,11 +84,11 @@
   <g class="note">
     <text x="155" y="133">Textual UI · Plain CLI</text>
     <text x="155" y="158">One-shot prompt</text>
-    <text x="530" y="121" style="fill:white">Context and limits</text>
-    <text x="530" y="147" style="fill:white">Response validation</text>
+    <text x="530" y="121" style="fill:white">Context, cost and limits</text>
+    <text x="530" y="147" style="fill:white">Validation and recovery</text>
     <text x="530" y="173" style="fill:white">Tool dispatch</text>
-    <text x="905" y="133">Hosted provider</text>
-    <text x="905" y="158">or local Ollama</text>
+    <text x="905" y="133">Provider routing</text>
+    <text x="905" y="158">Reasoning continuity</text>
     <text x="155" y="414">Project transcripts</text>
     <text x="155" y="439">.sadhan/sessions/</text>
     <text x="530" y="414">Bash approval</text>

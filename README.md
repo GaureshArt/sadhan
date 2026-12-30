@@ -49,9 +49,9 @@ Use `sadhan --cwd /path/to/project` to work in another repository. For a command
 Suppose you ask Sadhan to fix a failing test. Each trip through the loop gives the model fresh evidence about the repository.
 
 1. **Prepare the request.** The [entry point](src/sadhan/__main__.py) expands skills and [file mentions](src/sadhan/mentions.py). The [agent](src/sadhan/agent.py) checks the run limits and asks the [compactor](src/sadhan/compaction.py) whether older turns need summarizing.
-2. **Ask the model.** The [provider adapter](src/sadhan/provider.py) sends the conversation and available tool schemas through LiteLLM. The model might request a Bash command to reproduce the failure.
-3. **Check and execute.** The agent looks up the tool in the [registry](src/sadhan/tools/registry.py), validates its arguments and runs [approval hooks](src/sadhan/hooks/bash_approval.py). The command output or the reason for a denial goes back into the conversation.
-4. **Use the result.** The next request includes that evidence. The model can inspect the source, propose an edit, rerun the test or answer. A valid final reply ends the loop unless you've queued [steering](#steer-a-running-task).
+2. **Ask the model.** The [provider adapter](src/sadhan/provider.py) sends the conversation and available tool schemas through LiteLLM. A temporary [progress note](src/sadhan/progress.py) includes step and tool counts, cost information and remaining limits. The model might request a Bash command to reproduce the failure.
+3. **Check and execute.** A cutoff or malformed tool reply triggers [bounded correction](#when-a-model-reply-fails) before any calls run. For each call in order, the agent looks up the tool in the [registry](src/sadhan/tools/registry.py), validates its arguments and runs [approval hooks](src/sadhan/hooks/bash_approval.py). The command output or the reason for a denial goes back into the conversation.
+4. **Use the result.** The next request includes that evidence and, on supported routes, [reasoning from the latest tool request](#reasoning-across-tool-calls). The model can inspect the source, propose an edit, rerun the test or answer. A valid final reply ends the loop unless you've queued [steering](#steer-a-running-task).
 
 The dashed arrows show [events](src/sadhan/event.py). The [terminal](src/sadhan/tui.py) displays streamed output as it arrives. The [session recorder](src/sadhan/sessions.py) writes committed messages to JSONL so you can resume the conversation.
 
