@@ -72,3 +72,16 @@ def test_changed_evidence_edits_and_steering_clear_repeat_guidance():
     progress.redirect()
     progress.record([read], [result])
     assert not progress.guidance and progress.edits == 1
+
+
+def test_overlapping_results_across_different_searches():
+    progress = RunProgress()
+    lines = [f"distinct line of source {i}" for i in range(10)]
+    for i in range(2):
+        call = ToolUseBlock(id=str(i), name="bash", input={"command": f"sed -n '{i+1},10p' a.py"})
+        result = ToolResultBlock(tool_use_id=str(i), content="\n".join(lines[i:]))
+        progress.record([call], [result])
+    assert "already seen" in progress.guidance
+    progress.redirect()
+    progress.record([call], [result])
+    assert not progress.guidance

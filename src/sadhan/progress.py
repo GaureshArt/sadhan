@@ -15,10 +15,21 @@ class RunProgress:
     edits: int = 0
     guidance: str = ""
     _recent: deque[int] = field(default_factory=lambda: deque(maxlen=8))
+    _evidence: deque[set[int]] = field(default_factory=lambda: deque(maxlen=32))
 
     def redirect(self) -> None:
         self.guidance = ""
         self._recent.clear()
+        self._evidence.clear()
+
+    def _overlaps(self, output: str) -> bool:
+        # Different searches can return the same code. Ignore boilerplate and tiny results.
+        lines = {hash(line) for line in output.splitlines() if len(line.strip()) >= 16}
+        if len(lines) < 4:
+            return False
+        novel = lines.difference(*self._evidence)
+        self._evidence.append(lines)
+        return len(novel) * 3 <= len(lines)
 
     def record(self, calls: list[ToolUseBlock], results: list[ToolResultBlock]) -> None:
         self.guidance = ""
@@ -26,7 +37,7 @@ class RunProgress:
             changed = call.name == "write_file" or (call.name == "edit_file" and call.input.get("old_text") != call.input.get("new_text"))
             if changed and not result.is_error:
                 self.edits += 1
-                self._recent.clear()
+                self.redirect()
                 self.guidance = "Check the changed behavior with the smallest relevant test or inspection. Review the diff before finishing."
                 continue
 
@@ -34,6 +45,7 @@ class RunProgress:
             # Failing test output can vary with timing even for an identical invocation.
             outcome = result.exit_code if result.exit_code else result.content
             key = hash((call.name, json.dumps(call.input, sort_keys=True), result.is_error, outcome))
+            overlap = call.name in {"read_file", "bash"} and not result.is_error and not result.exit_code and self._overlaps(result.content)
             if result.is_error and result.content.startswith("[BLOCKED]"):
                 self.guidance = "Respect the denied action. Continue only within the allowed scope."
             elif key in self._recent:
@@ -51,6 +63,11 @@ class RunProgress:
                 )
             elif result.is_error:
                 self.guidance = "Review the failed call and any successful results in this batch. Correct only the failed part."
+            elif overlap:
+                self.guidance = (
+                    "Most of this evidence was already seen. What uncertainty still changes the decision? "
+                    "Check only that, try a reversible fix if requested and justified, or answer from the evidence."
+                )
             self._recent.append(key)
 
     def reminder(
