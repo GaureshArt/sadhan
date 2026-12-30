@@ -12,7 +12,7 @@ export function GET() {
     "", "## Documentation", "",
     ...topics.map(topic => `- [${topic.title}](${new URL(href(topic), site)})`),
     "", "## Project", "",
-    `- [Benchmark pilot](${site.href}#benchmarks): Five reused SWE-bench Lite issues. These results do not estimate a full-suite score.`,
+    `- [Benchmark pilot](${site.href}#benchmarks): The Alpha 3 pilot resolved 12 of 15 attempts across five reused SWE-bench Lite issues. This is not a full-suite score.`,
     `- [Source and license](${repo})`,
     "- [Python package](https://pypi.org/project/sadhan/)", "",
   ];

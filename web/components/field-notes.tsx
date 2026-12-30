@@ -8,22 +8,53 @@ function Benchmarks() {
   return (
     <article id="benchmarks">
       <div className="kicker">02 / Benchmarks</div>
-      <h2>Five issues, two models</h2>
+      <h2>Five issues, three runs each</h2>
       <p>
-        We gave Claude Sonnet 5.5 and DeepSeek V4.1 Flash the same five SWE-bench
-        Lite issues, with a $0.10 threshold per issue. Each resolved two.
-        They agreed on just one fix, in pytest. Claude got there in 3 tool calls.
-        DeepSeek took 43.
+        During Alpha 3 development, we ran DeepSeek V4.1 Flash 1017 on the same
+        five SWE-bench Lite issues three times. Each attempt started with a fresh
+        checkout and conversation. The official grader evaluated all 15 patches.
+      </p>
+      <section className="run-limits pilot" aria-labelledby="pilot-title">
+        <h3 id="pilot-title">Alpha 3 pilot · Dec 2026</h3>
+        <dl>
+          <div><dt>Resolved</dt><dd>12/15</dd></div>
+          <div><dt>Success rate</dt><dd>80%</dd></div>
+          <div><dt>Median time</dt><dd>79s</dd></div>
+          <div><dt>Total spend</dt><dd>$0.3199</dd></div>
+        </dl>
+        <table>
+          <caption>Each run covers all five issues. Time excludes grading.</caption>
+          <thead><tr><th scope="col">Metric</th><th scope="col">Run 1</th><th scope="col">Run 2</th><th scope="col">Run 3</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Resolved</th><td>3/5</td><td>4/5</td><td>5/5</td></tr>
+            <tr><th scope="row">Steps</th><td>167</td><td>187</td><td>78</td></tr>
+            <tr><th scope="row">Tool calls</th><td>178</td><td>255</td><td>93</td></tr>
+            <tr><th scope="row">Time</th><td>13m 44s</td><td>14m 48s</td><td>5m 16s</td></tr>
+            <tr><th scope="row">Tokens</th><td>2.46M</td><td>3.79M</td><td>0.71M</td></tr>
+            <tr><th scope="row">Cost</th><td>$0.1418</td><td>$0.1357</td><td>$0.0424</td></tr>
+          </tbody>
+        </table>
+        <p>Each attempt allowed 100 steps, 150 tool calls and 15 minutes, with a $0.30 spending threshold. Reasoning effort stayed at the provider default and output was capped at 4,096 tokens per reply. Token counts include input and output.</p>
+      </section>
+      <p>
+        Sphinx, pytest and SymPy passed all three times. Scikit-learn passed twice.
+        Django passed once, on the third try. Its second attempt changed ten files
+        in 85 steps. The passing patch changed two files in 23 steps.
       </p>
       <p>
-        Then we tightened the prompt, added progress reminders, made shell failures
-        clearer and let the model correct a malformed reply. On the same issues,
-        DeepSeek resolved four. The extra work showed up in the tool count.
+        Compared with the Alpha 2 DeepSeek rerun, average time for five issues fell
+        from 23m 46s to 11m 16s. Average spend rose from $0.0632 to $0.1066.
+        The average stayed at four fixes out of five. We changed the prompt, reasoning
+        continuity and budgets together, so we can’t isolate their effects.
       </p>
+      <a className="text-link" href="https://gaureshart.hashnode.dev/i-built-a-coding-agent-and-tested-it-against-pi-opencode-and-mini-swe-agent">
+        Read the full experiment with Pi, OpenCode and mini-swe-agent <ArrowUpRight size={20} />
+      </a>
+      <h3 className="earlier-runs">Earlier runs · Alpha 2</h3>
       <p>
-        On its second attempt, Sonnet resolved three issues in 28 tool calls. It fixed
-        SymPy alongside Django and pytest. The scikit-learn patch failed grading,
-        and Sphinx hit the cost threshold before submission.
+        Claude Sonnet 5.5 and DeepSeek V4.1 Flash 1017 each resolved two issues
+        on the first attempt. After changes to prompts, progress reminders and
+        error recovery, Sonnet resolved three and DeepSeek resolved four.
       </p>
       <section className="run-limits" aria-labelledby="run-limits-title">
         <h3 id="run-limits-title">Limits per issue</h3>
@@ -78,8 +109,7 @@ function Benchmarks() {
         <p>Only resolved and failed patches received official grades. The other attempts ended before grading. The first DeepSeek run on Django was stopped manually.</p>
       </details>
       <p className="caveat">
-        This small pilot reused development tasks and changed four things at once.
-        It can’t predict a full-suite score or isolate which change helped.
+        These five development tasks can’t predict a full-suite score.
         Each total includes recorded model spend on incomplete attempts in that batch.
         Sonnet’s second attempt excludes earlier retries. Compute and grading are excluded throughout.
       </p>
@@ -117,13 +147,12 @@ export function FieldNotes() {
         <div className="kicker">03 / Development</div>
         <h2>Still in alpha</h2>
         <p>
-          During DeepSeek’s second attempt at Django, the example finally worked at step 45.
+          During DeepSeek’s Alpha 2 rerun on Django, the example finally worked at step 45.
           A wider test run still showed three errors when the agent hit its
           limit. That’s why we track what happens after the first passing check.
         </p>
         <p>
-          Sadhan is in active development. The next experiment uses fresh issues
-          and tracks how many steps the agent has left to catch regressions.
+          Sadhan is in active development. We want to test the same settings on fresh issues.
           If a run goes sideways in your project, a small reproduction and the
           model name help us investigate.
         </p>

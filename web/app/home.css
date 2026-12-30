@@ -170,3 +170,13 @@
   .run-limits dl > div:nth-child(odd) { border-left: none; }
   .run-limits dt { font-size: 17px; }
 }
+
+.notes .pilot { margin-bottom: 28px; }
+.pilot table { font-variant-numeric: tabular-nums; }
+.pilot tbody tr:first-child td { font-weight: 700; color: var(--link); }
+.notes .pilot p { margin-top: 16px; }
+.earlier-runs { margin: 48px 0 12px; font-size: 32px; }
+@media (max-width: 420px) {
+  .notes .pilot td { font-size: 12px; }
+  .pilot th:first-child { width: 28%; }
+}
