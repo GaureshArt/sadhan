@@ -135,18 +135,18 @@ If authentication fails, reopen `/models` and choose another key. The next model
 
 Use **F2** to override these settings for a model. Leave a field blank for automatic behavior. Switching models restores the startup defaults unless you provide new values. In plain mode, `/models openrouter/z-ai/glm-5.3-flash default auto 16384` keeps automatic context detection and requests up to 16,384 output tokens. Use `auto auto` to clear both overrides.
 
-### Use a local model with Ollama
-
-With an Ollama server running, pull a tool-capable model and select its local route explicitly.
-
-```bash
-ollama pull qwen3.5:4b
 ### Reasoning across tool calls
 
 When a model asks to run a tool, Sadhan can return the provider's reasoning data with the tool result. This lets the model continue its work after reading a file or running a command. OpenRouter routes can supply structured reasoning details. DeepSeek routes also support reasoning text.
 
 Sadhan keeps this data in memory for the latest valid tool request and sends it only to the same model and API base. Steering the agent or ending the run clears it. Resuming a saved session restores the conversation without this reasoning data.
 
+### Use a local model with Ollama
+
+With an Ollama server running, pull a tool-capable model and select its local route explicitly.
+
+```bash
+ollama pull qwen3.5:4b
 sadhan --model ollama_chat/qwen3.5:4b --no-web
 ```
 
@@ -235,13 +235,13 @@ Sadhan tracks cost per run, including summarization and response corrections, ev
 
 ### Recovering from tool failures
 
+For bug fixes, Sadhan is prompted to trace the failure to its source, check which callers are affected and make the smallest change that covers those paths. When an existing test fails after an edit, the agent is asked to investigate the edit first and explain any independent evidence for changing the test. These instructions guide the model. Review the final diff and test results before accepting a change.
+
 Sadhan includes the available tool names after an unknown call, identifies invalid arguments, and suggests checking for partial effects after a timeout. A nonzero shell exit is evidence for the model to interpret. It does not automatically count against the tool error limit.
 
 When a recent action repeats with the same output or nonzero exit code, Sadhan prompts the model to reuse the result or change its approach. A successful file edit or new user direction clears the recent action list. These hints never block a tool call.
 
 ### When a model reply fails
-
-For bug fixes, Sadhan is prompted to trace the failure to its source, check which callers are affected and make the smallest change that covers those paths. When an existing test fails after an edit, the agent is asked to investigate the edit first and explain any independent evidence for changing the test. These instructions guide the model. Review the final diff and test results before accepting a change.
 
 Sadhan discards an invalid response before running any of its tools. It can request **up to three consecutive corrections** within the remaining run limits. A valid reply resets that count. Each retry consumes a step and can incur provider charges.
 
