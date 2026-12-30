@@ -1,10 +1,14 @@
 import json
+import re
 from collections import deque
 from dataclasses import dataclass, field
 
 from .config import Config
 from .event import CostReported
 from .messages import ToolResultBlock, ToolUseBlock
+
+# Some wrappers print the inner status before a successful tail or grep.
+_INNER_FAILURE = re.compile(r"(?m)^(?:[\w./-]+[ \t]+)?EXIT=[1-9]\d*\b")
 
 
 @dataclass
@@ -13,6 +17,8 @@ class RunProgress:
 
     tool_calls: int = 0
     edits: int = 0
+    _edited_paths: set[str] = field(default_factory=set)
+    review_needed: bool = False
     first_edit_step: int | None = None
     truncations: int = 0
     corrections: int = 0
@@ -27,6 +33,8 @@ class RunProgress:
 
     def redirect(self) -> None:
         self.guidance = ""
+        self.review_needed = False
+        self._edited_paths.clear()
         self._recent.clear()
         self._evidence.clear()
 
@@ -41,19 +49,27 @@ class RunProgress:
 
     def record(self, calls: list[ToolUseBlock], results: list[ToolResultBlock]) -> None:
         self.guidance = ""
+        self.review_needed = False
+        failed = masked = False
         for call, result in zip(calls, results, strict=True):
             changed = call.name == "write_file" or (call.name == "edit_file" and call.input.get("old_text") != call.input.get("new_text"))
             if changed and not result.is_error:
                 self.edits += 1
                 self.calls_since_edit = 0
                 self.last_bash_exit = None
-                self.redirect()
+                self._recent.clear()
+                self._evidence.clear()
+                path = call.input.get("path")
+                if isinstance(path, str) and path:
+                    self._edited_paths.add(path.removeprefix("./"))
                 self.guidance = "Check the changed behavior with the smallest relevant test or inspection. Review the diff before finishing."
                 continue
 
             self.calls_since_edit += 1
             if call.name == "bash" and result.exit_code is not None:
                 self.last_bash_exit = result.exit_code
+                failed |= result.exit_code != 0
+                masked |= result.exit_code == 0 and bool(_INNER_FAILURE.search(result.content))
 
             # Keep bounded fingerprints, never copies of commands or file contents.
             # Failing test output can vary with timing even for an identical invocation.
@@ -83,6 +99,18 @@ class RunProgress:
                     "Check only that, try a reversible fix if requested and justified, or answer from the evidence."
                 )
             self._recent.append(key)
+
+        if masked:
+            self.guidance = (
+                "Bash exited zero but the output reports a nonzero inner status. "
+                "Check the original diagnostic and preserve the failing command's status."
+            )
+        if (failed or masked) and len(self._edited_paths) > 1:
+            self.review_needed = True
+            self.guidance += (
+                f" Changes span {len(self._edited_paths)} files. If this is a regression, reconsider the shared "
+                "change before editing more callers or changing test expectations. Check the affected interaction."
+            )
 
     def reminder(
         self,

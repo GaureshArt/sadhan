@@ -100,3 +100,32 @@ def test_progress_distinguishes_changes_from_shell_results():
     note = progress.reminder(Config(), 4)
     assert "last Bash exit 1" in note and "file-tool changes 1" in note
     assert "no Bash result" not in note
+
+
+def test_expanding_scope_and_masked_failures_prompt_review():
+    progress = RunProgress()
+
+    def edit(path):
+        call = ToolUseBlock(id="a", name="edit_file", input={"path": path, "old_text": "x", "new_text": "y"})
+        progress.record([call], [ToolResultBlock(tool_use_id="a", content="Edited")])
+
+    shell = ToolUseBlock(id="b", name="bash", input={"command": "check"})
+    failure = ToolResultBlock(tool_use_id="b", content="errors", exit_code=1)
+    masked = ToolResultBlock(tool_use_id="b", content="EXIT=1\nFAILED (errors=3)", exit_code=0)
+    success = ToolResultBlock(tool_use_id="b", content="queries EXIT=0 OK", exit_code=0)
+    edit("a.py")
+    edit("./a.py")
+    progress.record([shell], [failure])
+    assert not progress.review_needed
+    edit("b.py")
+    progress.record([shell], [failure])
+    assert progress.review_needed and "2 files" in progress.guidance
+    progress.record([shell, shell], [masked, success])
+    assert progress.review_needed and "inner status" in progress.guidance
+    assert "test expectations" in progress.guidance
+    assert progress.last_bash_exit == 0
+    progress.record([shell], [success])
+    assert not progress.review_needed and "inner status" not in progress.guidance
+    progress.redirect()
+    progress.record([shell], [failure])
+    assert not progress.review_needed
