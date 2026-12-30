@@ -16,6 +16,8 @@ export default function Commands() {
       <dl>
         <dt><code>/models</code></dt>
         <dd>Choose a model, reasoning effort, token settings and credentials. See <Link href="/docs/models/">Models &amp; API keys</Link>.</dd>
+        <dt><code>/models tinyfish</code></dt>
+        <dd>Configure the key for <Link href="/docs/web/">web search and page reading</Link> without switching models.</dd>
         <dt><code>/sessions</code></dt>
         <dd>Search the current project’s sessions by title or ID. Enter opens a result. F2 renames it.</dd>
         <dt><code>/resume</code></dt>

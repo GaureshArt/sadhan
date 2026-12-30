@@ -16,7 +16,8 @@ export default function QuickStart() {
       <p>Start in a trusted project. Use an active Python environment or create one for Sadhan.</p>
       <Example>{`python3 -m venv ~/.venvs/sadhan
 source ~/.venvs/sadhan/bin/activate`}</Example>
-      <Example>pip install sadhan</Example>
+      <Example>python -m pip install --upgrade --pre sadhan</Example>
+      <p>This guide covers Alpha 3 (<code>0.1.0a3</code>). Run <code>python -m pip show sadhan</code> to check the installed version.</p>
       <p>Open Sadhan in the current directory. You can also point it at another project with <code>sadhan --cwd /path/to/project</code>.</p>
       <Example>sadhan</Example>
       <h2>2. Choose a model</h2>

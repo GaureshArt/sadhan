@@ -26,6 +26,8 @@ export default function CLI() {
       <dl>
         <dt><code>--model MODEL</code></dt>
         <dd>Choose the LiteLLM model route at launch.</dd>
+        <dt><code>--effort LEVEL</code></dt>
+        <dd>Request a reasoning effort supported by the model. Leave it at <code>default</code> to use the provider’s setting. Check available levels with Tab in <code>/models</code>.</dd>
         <dt><code>--api-base URL</code></dt>
         <dd>Override the endpoint for the selected model.</dd>
         <dt><code>--context-window N</code></dt>
