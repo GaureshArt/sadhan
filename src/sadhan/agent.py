@@ -5,6 +5,7 @@ import httpx
 from litellm.exceptions import APIConnectionError, AuthenticationError, ContextWindowExceededError, Timeout
 from pydantic import ValidationError
 
+from .compaction import request_messages
 from .event import (
     CostReported,
     ErrorOccurred,
@@ -167,7 +168,8 @@ class Agent:
             cost=self._cost_status(),
             correction=self._correction,
         )
-        messages = [*self.state.messages, Message.user(reminder)]
+        messages = request_messages(self.state.messages)
+        messages.append(Message.user(reminder))
         partial_text = []
 
         def on_delta(delta):

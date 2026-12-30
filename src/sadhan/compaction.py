@@ -114,6 +114,25 @@ def clip(text: str) -> str:
     return text if len(text) <= BLOCK_CHARS else text[:BLOCK_CHARS] + " ...[truncated]"
 
 
+def request_messages(messages: list[Message]) -> list[Message]:
+    """Keep the latest copy of large repeated results without changing session history."""
+    result = messages.copy()
+    seen = set()
+    for i in reversed(range(len(messages))):
+        message = messages[i]
+        if message.role != "user":
+            continue
+        blocks = message.content.copy()
+        for j, block in enumerate(blocks):
+            if not isinstance(block, ToolResultBlock) or block.is_error or block.exit_code or len(block.content) < 512:
+                continue
+            if block.content in seen:
+                blocks[j] = block.model_copy(update={"content": "[Identical output retained in a later tool result.]"})
+                result[i] = message.model_copy(update={"content": blocks})
+            seen.add(block.content)
+    return result
+
+
 def render(messages: list[Message]) -> str:
     lines = []
     for m in messages:
