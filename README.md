@@ -15,13 +15,14 @@ From your project directory, install [Sadhan from PyPI](https://pypi.org/project
 ```bash
 python3 -m venv ~/.venvs/sadhan
 source ~/.venvs/sadhan/bin/activate
-python -m pip install sadhan
+python -m pip install --upgrade --pre sadhan
+sadhan --help
 sadhan
 ```
 
 ### Install from source
 
-This guide follows `main`. Use the checkout for the latest OpenRouter picker, response recovery and token controls. The published `0.1.0a2` wheel lacks `--max-output-tokens`. Start in a fresh shell with [uv](https://docs.astral.sh/uv/getting-started/installation/) installed.
+This guide covers `0.1.0a3`. Use a source checkout to try changes before they reach PyPI. Start in a fresh shell with [uv](https://docs.astral.sh/uv/getting-started/installation/) installed.
 
 ```bash
 git clone https://github.com/GaureshArt/sadhan.git
@@ -140,6 +141,12 @@ With an Ollama server running, pull a tool-capable model and select its local ro
 
 ```bash
 ollama pull qwen3.5:4b
+### Reasoning across tool calls
+
+When a model asks to run a tool, Sadhan can return the provider's reasoning data with the tool result. This lets the model continue its work after reading a file or running a command. OpenRouter routes can supply structured reasoning details. DeepSeek routes also support reasoning text.
+
+Sadhan keeps this data in memory for the latest valid tool request and sends it only to the same model and API base. Steering the agent or ending the run clears it. Resuming a saved session restores the conversation without this reasoning data.
+
 sadhan --model ollama_chat/qwen3.5:4b --no-web
 ```
 
@@ -233,6 +240,8 @@ Sadhan includes the available tool names after an unknown call, identifies inval
 When a recent action repeats with the same output or nonzero exit code, Sadhan prompts the model to reuse the result or change its approach. A successful file edit or new user direction clears the recent action list. These hints never block a tool call.
 
 ### When a model reply fails
+
+For bug fixes, Sadhan is prompted to trace the failure to its source, check which callers are affected and make the smallest change that covers those paths. When an existing test fails after an edit, the agent is asked to investigate the edit first and explain any independent evidence for changing the test. These instructions guide the model. Review the final diff and test results before accepting a change.
 
 Sadhan discards an invalid response before running any of its tools. It can request **up to three consecutive corrections** within the remaining run limits. A valid reply resets that count. Each retry consumes a step and can incur provider charges.
 
