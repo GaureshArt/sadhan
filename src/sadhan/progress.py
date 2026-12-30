@@ -105,6 +105,8 @@ class RunProgress:
             fields.append(cost.summary)
             if cost.limit is not None:
                 low |= cost.spent >= cost.limit * 0.9
+        if config.max_output_tokens:
+            fields.append(f"output cap {config.max_output_tokens} tokens per reply")
         if context:
             used, window = context
             fields.append(f"context ~{used}/{window} tokens")

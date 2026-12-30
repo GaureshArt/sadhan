@@ -13,7 +13,7 @@ from .event import ErrorOccurred, EventBus, ProjectPluginsSkipped, ReasoningDelt
 from .hooks.bash_approval import register as register_bash_approval
 from .mentions import file_context, filter_images
 from .messages import Message
-from .models import models_command
+from .models import DEFAULT, LEVELS, models_command
 from .plugins import PluginHost, load_plugins
 from .provider import LiteLLMProvider, vision_supported
 from .sessions import SessionRecorder, latest_session_name, load_messages, sessions_command, validate_id
@@ -140,6 +140,7 @@ async def amain(
     timeout: float | None = None,
     max_cost: float | None = None,
     max_output_tokens: int | None = None,
+    effort: str = DEFAULT,
 ) -> int:
     config = Config(
         model=model, api_base=api_base, working_dir=workdir, web_enabled=web, context_window=context_window,
@@ -191,6 +192,7 @@ async def amain(
         notify = tui.notice if tui else print
         notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages)")
     provider = LiteLLMProvider(config.model, config.api_base)
+    provider.effort = effort
     provider.max_output_tokens = config.max_output_tokens
     if model.startswith(("ollama/", "ollama_chat/")):
         await asyncio.to_thread(vision_supported, model, provider.api_base)
@@ -231,6 +233,7 @@ def main() -> int:
     group.add_argument("--resume")
     group.add_argument("--continue", action="store_true", dest="cont")
     parser.add_argument("--context-window", type=int, help="override the context size used for compaction")
+    parser.add_argument("--effort", choices=(DEFAULT, *LEVELS), default=DEFAULT, help="reasoning effort for models supporting it")
     parser.add_argument("--max-output-tokens", type=int, help="maximum generated tokens per model request")
     parser.add_argument("--max-steps", "--max-iterations", type=int, default=100, help="iterations per prompt including retries (default: 100)")
     parser.add_argument("--max-tool-calls", type=int, help="maximum tool calls per prompt")
@@ -270,6 +273,7 @@ def main() -> int:
                 timeout=args.timeout,
                 max_cost=args.max_cost,
                 max_output_tokens=args.max_output_tokens,
+                effort=args.effort,
             )
         )
     except KeyboardInterrupt:

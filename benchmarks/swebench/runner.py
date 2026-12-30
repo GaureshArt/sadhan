@@ -21,6 +21,7 @@ from sadhan.config import Config
 from sadhan.event import EventBus
 from sadhan.hooks import bash_approval
 from sadhan.messages import Message
+from sadhan.models import DEFAULT, LEVELS
 from sadhan.plugins import PluginHost
 from sadhan.provider import LiteLLMProvider
 from sadhan.tools import files
@@ -133,7 +134,7 @@ class BenchmarkAgent(Agent):
         return False
 
 
-async def generate(shell, config, prompt, log, base):
+async def generate(shell, config, prompt, log, base, effort=DEFAULT):
     bus = EventBus()
     metrics = Metrics(log, shell)
     bus.subscribe(metrics.handle)
@@ -145,6 +146,7 @@ async def generate(shell, config, prompt, log, base):
     bash_approval.register(host, interactive=False)
     host.before_tool(foreground_only)
     provider = LiteLLMProvider(config.model)
+    provider.effort = effort
     provider.max_output_tokens = config.max_output_tokens
     agent = BenchmarkAgent(
         shell=shell,
@@ -187,6 +189,7 @@ def main():
     parser.add_argument("--output-dir", type=Path, help="new directory for this run")
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--context-window", type=int, help="Override the context size used for compaction")
+    parser.add_argument("--effort", choices=(DEFAULT, *LEVELS), default=DEFAULT, help="reasoning effort for models supporting it")
     parser.add_argument("--max-output-tokens", type=int, help="Maximum generated tokens per model request")
     parser.add_argument("--max-steps", type=int, default=50)
     parser.add_argument("--max-tool-calls", type=int, default=80)
@@ -230,7 +233,7 @@ def main():
         out.mkdir(parents=True, mode=0o700)
         print(f"Results: {out}", flush=True)
         with (out / "agent.log").open("w") as log:
-            metrics = asyncio.run(generate(shell, config, (task / "problem_statement.md").read_text(), log, base))
+            metrics = asyncio.run(generate(shell, config, (task / "problem_statement.md").read_text(), log, base, args.effort))
         patch = shell.patch(base)
         completed = metrics["agent_status"] == "done"
         metrics["status"] = ("ready" if patch else "empty_patch") if completed else ("partial_patch" if patch else "agent_error")

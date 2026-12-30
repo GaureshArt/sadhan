@@ -83,3 +83,25 @@ def test_compaction_charges_are_visible_before_chat():
     agent = Agent(provider=provider, config=Config(max_cost=0.05), tools=ToolRegistry(), hooks=[], compactor=NS(maybe_compact=compact))
     assert asyncio.run(agent.run("hello")).text == "done"
     assert "cost $0.025/$0.05 ($0.025 left)" in provider.chat.await_args.kwargs["messages"][-1].text
+
+
+@pytest.mark.parametrize("effort", ["default", "low"])
+def test_openrouter_effort_respects_output_cap(monkeypatch, effort):
+    async def stream():
+        yield NS(choices=[])
+
+    completion = AsyncMock(return_value=stream())
+    monkeypatch.setattr("sadhan.provider.acompletion", completion)
+    monkeypatch.setattr("sadhan.provider.stream_chunk_builder", Mock(return_value=response(0)))
+    provider = LiteLLMProvider("openrouter/test")
+    provider.effort = effort
+    provider.max_output_tokens = 4096
+    agent = Agent(provider=provider, config=Config(max_output_tokens=4096), tools=ToolRegistry(), hooks=[])
+    assert asyncio.run(agent.run("hello")).text == "done"
+    kwargs = completion.await_args.kwargs
+    assert kwargs["max_tokens"] == 4096
+    assert "output cap 4096" in kwargs["messages"][-1]["content"]
+    if effort == "default":
+        assert "extra_body" not in kwargs
+    else:
+        assert kwargs["extra_body"] == {"reasoning": {"effort": effort}}
