@@ -85,3 +85,18 @@ def test_overlapping_results_across_different_searches():
     progress.redirect()
     progress.record([call], [result])
     assert not progress.guidance
+
+
+def test_progress_distinguishes_changes_from_shell_results():
+    progress = RunProgress()
+    shell = ToolUseBlock(id="1", name="bash", input={"command": "pytest"})
+    write = ToolUseBlock(id="2", name="write_file", input={"path": "a"})
+    failed = ToolResultBlock(tool_use_id="1", content="failure", exit_code=1)
+    progress.record([shell], [failed])
+    assert "file-tool changes 0" in progress.reminder(Config(), 2)
+    progress.record([write], [ToolResultBlock(tool_use_id="2", content="Created a")])
+    assert "no Bash result since edit" in progress.reminder(Config(), 3)
+    progress.record([shell], [failed])
+    note = progress.reminder(Config(), 4)
+    assert "last Bash exit 1" in note and "file-tool changes 1" in note
+    assert "no Bash result" not in note

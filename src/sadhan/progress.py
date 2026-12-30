@@ -13,6 +13,8 @@ class RunProgress:
 
     tool_calls: int = 0
     edits: int = 0
+    calls_since_edit: int = 0
+    last_bash_exit: int | None = None
     guidance: str = ""
     _recent: deque[int] = field(default_factory=lambda: deque(maxlen=8))
     _evidence: deque[set[int]] = field(default_factory=lambda: deque(maxlen=32))
@@ -37,9 +39,15 @@ class RunProgress:
             changed = call.name == "write_file" or (call.name == "edit_file" and call.input.get("old_text") != call.input.get("new_text"))
             if changed and not result.is_error:
                 self.edits += 1
+                self.calls_since_edit = 0
+                self.last_bash_exit = None
                 self.redirect()
                 self.guidance = "Check the changed behavior with the smallest relevant test or inspection. Review the diff before finishing."
                 continue
+
+            self.calls_since_edit += 1
+            if call.name == "bash" and result.exit_code is not None:
+                self.last_bash_exit = result.exit_code
 
             # Keep bounded fingerprints, never copies of commands or file contents.
             # Failing test output can vary with timing even for an identical invocation.
@@ -100,8 +108,14 @@ class RunProgress:
         if context:
             used, window = context
             fields.append(f"context ~{used}/{window} tokens")
-        if self.edits:
+        if self.edits or self.calls_since_edit:
             fields.append(f"file-tool changes {self.edits}")
+            if self.edits:
+                fields.append(f"calls since last file edit {self.calls_since_edit}")
+                if self.last_bash_exit is None:
+                    fields.append("no Bash result since edit")
+            if self.last_bash_exit is not None:
+                fields.append(f"last Bash exit {self.last_bash_exit}")
 
         note = "[Run status] " + " | ".join(fields)
         if remaining == 0 or tools_left == 0:
