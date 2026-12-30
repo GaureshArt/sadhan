@@ -89,6 +89,7 @@ class CostLimitError(RuntimeError):
 class Usage(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    reasoning_tokens: int | None = None
 
 
 class ChatResult(BaseModel):
@@ -250,7 +251,9 @@ class LiteLLMProvider(Provider):
         completion = getattr(raw, "completion_tokens", None)
         if prompt is None and completion is None:
             return None
-        return Usage(prompt_tokens=prompt or 0, completion_tokens=completion or 0)
+        details = getattr(raw, "completion_tokens_details", None)
+        reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else getattr(details, "reasoning_tokens", None)
+        return Usage(prompt_tokens=prompt or 0, completion_tokens=completion or 0, reasoning_tokens=reasoning)
 
     async def chat(
         self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None

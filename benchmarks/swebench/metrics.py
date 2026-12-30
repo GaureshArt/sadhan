@@ -52,9 +52,20 @@ class Metrics:
 
     def summary(self, agent):
         state = agent.state
+        progress = agent.progress
         return {
             "agent_status": state.status,
-            "recovery_attempted": agent.retried,
+            "recovery_attempted": agent.retried or bool(progress.corrections),
+            "empty_patch_recovery_attempted": agent.retried,
+            "termination_reason": progress.stop_reason or state.status,
+            "truncated_responses": progress.truncations,
+            "response_corrections": progress.corrections,
+            "file_tool_changes": progress.edits,
+            "first_file_edit_step": progress.first_edit_step,
+            "model_seconds": round(progress.model_seconds, 2),
+            "reasoning_tokens": progress.reasoning_tokens,
+            "effort": agent.provider.effort,
+            "max_output_tokens": agent.config.max_output_tokens,
             "exploration_redirects": agent.redirects,
             "steps": state.step,
             "tool_calls": self.calls,

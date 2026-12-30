@@ -144,3 +144,28 @@ def test_recurring_truncation_reduces_old_results_only_on_retry(tmp_path):
     assert requests[2][1].content[0].content == "b" * 8000
     assert "Last retry" in requests[3][-1].text
     assert agent.state.messages[0].content[0].content == "a" * 8000
+
+
+def test_failure_metrics_distinguish_corrections_from_empty_patch_recovery(tmp_path):
+    from benchmarks.swebench.metrics import Metrics
+
+    cut = reply(reason="length")
+    usage = NS(completion_tokens=100, completion_tokens_details={"reasoning_tokens": 90})
+    cut.usage = LiteLLMProvider("test")._collect_usage(NS(usage=usage))
+    valid = reply(calls=[write('{"path":"a","content":"ok"}')])
+    agent = make_agent(tmp_path, [valid, cut, cut, cut, cut, reply("done")])
+    agent.provider.spent = 0
+    agent.provider.effort = "default"
+    agent.retried = False
+    agent.redirects = 0
+    assert asyncio.run(agent.run("create a")) is None
+    summary = Metrics(None, None).summary(agent)
+    assert summary["termination_reason"] == "response_truncation"
+    assert summary["truncated_responses"] == 4
+    assert summary["response_corrections"] == 3
+    assert summary["recovery_attempted"] and not summary["empty_patch_recovery_attempted"]
+    assert summary["first_file_edit_step"] == 1
+    assert summary["reasoning_tokens"] == 360
+    assert summary["model_seconds"] >= 0
+    assert asyncio.run(agent.run("again")).text == "done"
+    assert agent.progress.stop_reason is None and not agent.progress.truncations

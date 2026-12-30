@@ -1,5 +1,6 @@
 import asyncio
 from collections import deque
+from time import monotonic
 
 import httpx
 from litellm.exceptions import APIConnectionError, AuthenticationError, ContextWindowExceededError, Timeout
@@ -149,9 +150,8 @@ class Agent:
         if prepared:
             if getattr(self.config, "max_cost", None) is not None:
                 self.provider.check_budget()
-            self._progress.redirect()
+            self.progress.redirect()
             self._correction_count = 0
-            self._truncations = 0
             self._correction = None
             for message in prepared:
                 self._commit(message, self._steering.popleft().text, steering=True)
@@ -162,7 +162,7 @@ class Agent:
     async def _step(self):
         await self._prepare_step()
         seconds_left = self._deadline - asyncio.get_running_loop().time() if self._deadline is not None else None
-        reminder = self._progress.reminder(
+        reminder = self.progress.reminder(
             self.config,
             self.state.step,
             seconds_left=seconds_left,
@@ -170,7 +170,8 @@ class Agent:
             cost=self._cost_status(),
             correction=self._correction,
         )
-        messages = request_messages(self.state.messages, recover=self._truncations >= 2 and self._correction is not None)
+        recover = self.progress.truncations >= 2 and (self._correction or "").startswith(TRUNCATED_RESPONSE)
+        messages = request_messages(self.state.messages, recover=recover)
         messages.append(Message.user(reminder))
         partial_text = []
 
@@ -178,6 +179,7 @@ class Agent:
             partial_text.append(delta)
             self.bus.emit(TextDelta(delta=delta))
 
+        started = monotonic()
         try:
             chat_result = await self.provider.chat(
                 messages=messages,
@@ -190,9 +192,12 @@ class Agent:
                 self._commit(Message(role="assistant", content=[TextBlock(text="".join(partial_text))]))
             raise
         finally:
+            self.progress.model_seconds += monotonic() - started
             if cost := self._cost_status():
                 self.bus.emit(cost)
         if chat_result.usage:
+            if chat_result.usage.reasoning_tokens is not None:
+                self.progress.reasoning_tokens = (self.progress.reasoning_tokens or 0) + chat_result.usage.reasoning_tokens
             self.state.record_usage(prompt_tokens=chat_result.usage.prompt_tokens, completion_tokens=chat_result.usage.completion_tokens)
             self.bus.emit(
                 TokenUsageReported(
@@ -209,14 +214,14 @@ class Agent:
                 "Do not print tool markup. If finished, give the user a concise answer."
             )
             if error == TRUNCATED_RESPONSE:
-                self._truncations += 1
+                self.progress.truncations += 1
                 if limit := self.config.max_output_tokens:
                     error += f" Configured --max-output-tokens is {limit}."
                 retry = (
                     "Keep reasoning brief. Send one small structured tool call with JSON arguments. "
                     "Split large edits across turns, or give a short final answer if finished."
                 )
-                if self._truncations >= 2:
+                if self.progress.truncations >= 2:
                     retry = (
                         "Repeated cutoff. Use the latest evidence. Skip the recap and send only the smallest next "
                         "structured action. Prefer a narrow replacement over rewriting a whole file."
@@ -229,7 +234,9 @@ class Agent:
                     "Use double quotes for keys and strings, escape embedded quotes and newlines, and omit trailing commas."
                 )
             if self._correction_count >= MAX_RESPONSE_CORRECTIONS or self.state.step >= self.config.max_steps:
+                self.progress.stop_reason = "response_truncation" if reply.response_error == TRUNCATED_RESPONSE else "invalid_response"
                 raise RuntimeError(error)
+            self.progress.corrections += 1
             self._correction_count += 1
             self._correction = f"{error} No tools ran from that response. {retry}"
             if self._correction_count > 1 and error != TRUNCATED_RESPONSE:
@@ -249,11 +256,12 @@ class Agent:
                 self._skip_remaining(calls, results, STEERING_SKIP)
                 break
             limit = getattr(self.config, "max_tool_calls", None)
-            if limit is not None and self._progress.tool_calls >= limit:
+            if limit is not None and self.progress.tool_calls >= limit:
                 self._skip_remaining(calls, results, "Skipped because the tool call limit was reached.")
                 self._commit(Message(role="user", content=results))
+                self.progress.stop_reason = "tool_limit"
                 raise RuntimeError(f"Tool call limit reached ({limit}).")
-            self._progress.tool_calls += 1
+            self.progress.tool_calls += 1
             self.bus.emit(ToolStarted(call=call))
 
             tool = self.tools.get(call.name)
@@ -303,7 +311,9 @@ class Agent:
             self.bus.emit(ToolFinished(call=call, result=tool_result))
             results.append(tool_result)
 
-        self._progress.record(calls, results)
+        self.progress.record(calls, results)
+        if self.progress.edits and self.progress.first_edit_step is None:
+            self.progress.first_edit_step = self.state.step
         self._commit(Message(role="user", content=results))
         return False
 
@@ -321,8 +331,7 @@ class Agent:
         self.state.status = "running"
         self.state.step = 0
         self.state.reset_error()
-        self._progress = RunProgress()
-        self._truncations = 0
+        self.progress = RunProgress()
         self._correction = None
         self._correction_count = 0
         self._is_step_tool_failed = False
@@ -336,6 +345,7 @@ class Agent:
                 self._deadline = timer.when()
                 return await self._run_steps()
         except TimeoutError:
+            self.progress.stop_reason = "timeout"
             self._stop(f"Run timed out after {timeout:g}s.")
         except asyncio.CancelledError:
             self.state.status = "cancelled"
@@ -368,12 +378,14 @@ class Agent:
                 if retry_delay and self.state.consecutive_errors < self.config.max_consecutive_errors and self.state.step < self.config.max_steps:
                     self.bus.emit(ErrorOccurred(error=f"{message} Retrying in {retry_delay}s."))
                     continue
+                self.progress.stop_reason = self.progress.stop_reason or type(exc).__name__
                 self._stop(message)
                 return None
             if failed:
                 self.state.record_error()
                 self.bus.emit(ErrorOccurred(error="Tool call failed."))
                 if self.state.consecutive_errors >= self.config.max_consecutive_errors:
+                    self.progress.stop_reason = "tool_errors"
                     self.state.status = "error"
                     self.bus.emit(RunFinished(status="error"))
                     return None
@@ -384,4 +396,5 @@ class Agent:
                 final = self.state.last_assistant
                 self.bus.emit(RunFinished(status="done", message=final))
                 return final
+        self.progress.stop_reason = "step_limit"
         self._stop(f"Step limit reached ({self.config.max_steps}).")

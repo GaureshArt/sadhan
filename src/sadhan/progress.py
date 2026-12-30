@@ -13,6 +13,12 @@ class RunProgress:
 
     tool_calls: int = 0
     edits: int = 0
+    first_edit_step: int | None = None
+    truncations: int = 0
+    corrections: int = 0
+    reasoning_tokens: int | None = None
+    model_seconds: float = 0
+    stop_reason: str | None = None
     calls_since_edit: int = 0
     last_bash_exit: int | None = None
     guidance: str = ""
