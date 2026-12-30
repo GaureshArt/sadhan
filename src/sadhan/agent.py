@@ -23,6 +23,7 @@ from .images import MAX_IMAGES, ImageBlock
 from .mentions import file_context, filter_images, image_paths
 from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Message, TextBlock, ToolResultBlock
 from .progress import RunProgress
+from .provider import LiteLLMProvider
 from .state import State
 
 MAX_PENDING = 8
@@ -150,6 +151,8 @@ class Agent:
         if prepared:
             if getattr(self.config, "max_cost", None) is not None:
                 self.provider.check_budget()
+            if isinstance(self.provider, LiteLLMProvider):
+                self.provider.clear_continuation()
             self.progress.redirect()
             self._correction_count = 0
             self._correction = None
@@ -353,6 +356,8 @@ class Agent:
             raise
         finally:
             self._steering = None
+            if isinstance(self.provider, LiteLLMProvider):
+                self.provider.clear_continuation()
 
     def _stop(self, message: str):
         self.state.status = "error"

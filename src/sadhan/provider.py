@@ -117,6 +117,7 @@ class LiteLLMProvider(Provider):
         self.catalog = None
         self.effort = "default"
         self.on_reasoning: TextCallback | None = None
+        self._continuation: tuple[Message, str, str | None, dict] | None = None
         self.api_base: str | None = api_base or None
 
     @property
@@ -134,6 +135,10 @@ class LiteLLMProvider(Provider):
                 }
                 for t in message.tool_uses
             ]
+            if self._continuation:
+                previous, model, base, fields = self._continuation
+                if message is previous and model == self.model and base == self.api_base:
+                    wire.update(fields)
         return wire
 
     def _user_to_wire(self, message: Message) -> list[dict]:
@@ -193,7 +198,21 @@ class LiteLLMProvider(Provider):
                     input=arguments or {},
                 )
             )
-        return Message(role="assistant", content=blocks, response_error=error)
+        reply = Message(role="assistant", content=blocks, response_error=error)
+        if calls and not error:
+            # Keep the last tool turn in memory only, separate from persisted messages.
+            self.clear_continuation()
+            details = getattr(msg, "reasoning_details", None)
+            reasoning = getattr(msg, "reasoning_content", None) or getattr(msg, "reasoning", None)
+            if self.model.startswith("openrouter/") and isinstance(details, list) and details:
+                self._continuation = (reply, self.model, self.api_base, {"reasoning_details": details})
+            elif self.model.startswith(("openrouter/deepseek/", "deepseek/")) and isinstance(reasoning, str) and reasoning:
+                key = "reasoning" if self.model.startswith("openrouter/") else "reasoning_content"
+                self._continuation = (reply, self.model, self.api_base, {key: reasoning})
+        return reply
+
+    def clear_continuation(self) -> None:
+        self._continuation = None
 
     def _parse_arguments(self, raw: str | None) -> dict[str, Any] | None:
         if not isinstance(raw, str) or not raw:
