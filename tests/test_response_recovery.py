@@ -128,3 +128,19 @@ def test_denied_call_does_not_suggest_bypassing_hook(tmp_path):
     assert asyncio.run(agent.run("create a")).text == "blocked"
     assert "Respect this restriction" in agent.state.messages[2].content[0].content
     assert not (tmp_path / "a").exists()
+
+
+def test_recurring_truncation_reduces_old_results_only_on_retry(tmp_path):
+    cut = reply("unfinished", reason="length")
+    agent = make_agent(tmp_path, [cut, cut, cut, reply("done")])
+    from sadhan.messages import Message, ToolResultBlock
+
+    for i in ("a", "b"):
+        agent.state.add(Message(role="user", content=[ToolResultBlock(tool_use_id=i, content=i * 8000)]))
+    assert asyncio.run(agent.run("continue")).text == "done"
+    requests = [call.kwargs["messages"] for call in agent.provider.chat.await_args_list]
+    assert len(requests[1][0].content[0].content) == 8000
+    assert "omitted" in requests[2][0].content[0].content
+    assert requests[2][1].content[0].content == "b" * 8000
+    assert "Last retry" in requests[3][-1].text
+    assert agent.state.messages[0].content[0].content == "a" * 8000

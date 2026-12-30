@@ -150,6 +150,8 @@ class Agent:
             if getattr(self.config, "max_cost", None) is not None:
                 self.provider.check_budget()
             self._progress.redirect()
+            self._correction_count = 0
+            self._truncations = 0
             self._correction = None
             for message in prepared:
                 self._commit(message, self._steering.popleft().text, steering=True)
@@ -168,7 +170,7 @@ class Agent:
             cost=self._cost_status(),
             correction=self._correction,
         )
-        messages = request_messages(self.state.messages)
+        messages = request_messages(self.state.messages, recover=self._truncations >= 2 and self._correction is not None)
         messages.append(Message.user(reminder))
         partial_text = []
 
@@ -207,12 +209,20 @@ class Agent:
                 "Do not print tool markup. If finished, give the user a concise answer."
             )
             if error == TRUNCATED_RESPONSE:
+                self._truncations += 1
                 if limit := self.config.max_output_tokens:
                     error += f" Configured --max-output-tokens is {limit}."
                 retry = (
                     "Keep reasoning brief. Send one small structured tool call with JSON arguments. "
                     "Split large edits across turns, or give a short final answer if finished."
                 )
+                if self._truncations >= 2:
+                    retry = (
+                        "Repeated cutoff. Use the latest evidence. Skip the recap and send only the smallest next "
+                        "structured action. Prefer a narrow replacement over rewriting a whole file."
+                    )
+                if self._correction_count == MAX_RESPONSE_CORRECTIONS - 1:
+                    retry += " Last retry. If a safe action cannot fit, briefly report progress and the remaining blocker."
             elif error == INVALID_TOOL_ARGUMENTS:
                 retry = (
                     "Resend the structured tool call with a single JSON object matching the tool schema. "
@@ -222,7 +232,7 @@ class Agent:
                 raise RuntimeError(error)
             self._correction_count += 1
             self._correction = f"{error} No tools ran from that response. {retry}"
-            if self._correction_count > 1:
+            if self._correction_count > 1 and error != TRUNCATED_RESPONSE:
                 self._correction += " Simplify to one action with only required fields. If blocked, report what remains."
             self.bus.emit(ErrorOccurred(error=f"{error} Requesting correction {self._correction_count}/{MAX_RESPONSE_CORRECTIONS}."))
             return False
@@ -312,6 +322,7 @@ class Agent:
         self.state.step = 0
         self.state.reset_error()
         self._progress = RunProgress()
+        self._truncations = 0
         self._correction = None
         self._correction_count = 0
         self._is_step_tool_failed = False

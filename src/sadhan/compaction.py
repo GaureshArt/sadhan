@@ -114,10 +114,11 @@ def clip(text: str) -> str:
     return text if len(text) <= BLOCK_CHARS else text[:BLOCK_CHARS] + " ...[truncated]"
 
 
-def request_messages(messages: list[Message]) -> list[Message]:
+def request_messages(messages: list[Message], *, recover: bool = False) -> list[Message]:
     """Keep the latest copy of large repeated results without changing session history."""
     result = messages.copy()
     seen = set()
+    latest_batch = True
     for i in reversed(range(len(messages))):
         message = messages[i]
         if message.role != "user":
@@ -128,8 +129,15 @@ def request_messages(messages: list[Message]) -> list[Message]:
                 continue
             if block.content in seen:
                 blocks[j] = block.model_copy(update={"content": "[Identical output retained in a later tool result.]"})
-                result[i] = message.model_copy(update={"content": blocks})
+            elif recover and not latest_batch and len(block.content) > BLOCK_CHARS:
+                half = BLOCK_CHARS // 2
+                shortened = block.content[:half] + "\n[Middle omitted during recovery]\n" + block.content[-half:]
+                blocks[j] = block.model_copy(update={"content": shortened})
             seen.add(block.content)
+        if blocks != message.content:
+            result[i] = message.model_copy(update={"content": blocks})
+        if any(isinstance(b, ToolResultBlock) for b in blocks):
+            latest_batch = False
     return result
 
 
