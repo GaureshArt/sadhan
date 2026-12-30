@@ -50,7 +50,20 @@ async def foreground_only(call):
     """Discourage detached tests and polling without matching quoted Python or redirects."""
     if call.name != "bash":
         return
-    lexer = shlex.shlex(call.input["command"], posix=True, punctuation_chars=True)
+    command = call.input["command"]
+    # Only a quoted delimiter makes the body literal. Keep checking the shell on both sides.
+    header, _, body = command.partition("\n")
+    heredoc = re.fullmatch(
+        r"""[ \t]*(?:cd[ \t]+[\w./-]+[ \t]*&&[ \t]*)?(?:\w+=[\w./:+-]*[ \t]+)*"""
+        r"""python[\d.]*[ \t]+-[ \t]*<<[ \t]*(['"])(\w+)\1[ \t]*""",
+        header,
+    )
+    if heredoc:
+        end = re.search(rf"^{heredoc[2]}$", body, re.MULTILINE)
+        if not end:
+            return "Close the quoted heredoc on a line of its own."
+        command = header + "\n" + body[end.end():]
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     try:
         words = list(lexer)

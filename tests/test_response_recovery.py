@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 
@@ -146,7 +147,8 @@ def test_recurring_truncation_reduces_old_results_only_on_retry(tmp_path):
     assert agent.state.messages[0].content[0].content == "a" * 8000
 
 
-def test_failure_metrics_distinguish_corrections_from_empty_patch_recovery(tmp_path):
+def test_failure_metrics_distinguish_corrections_from_empty_patch_recovery(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
     from benchmarks.swebench.metrics import Metrics
 
     cut = reply(reason="length")
