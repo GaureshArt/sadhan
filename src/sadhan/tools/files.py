@@ -21,7 +21,7 @@ class FileParams(BaseModel):
 
     path: str = Field(
         min_length=1,
-        description="Project-relative path such as src/main.py. No leading slash, './', '..', or symlinks.",
+        description="Prefer project-relative paths like src/main.py. Stay under the project root. No .. or symlinks.",
     )
 
 
@@ -111,13 +111,21 @@ def save_text(directory: int, name: str, text: str, original: os.stat_result | N
 class FileTool(Tool):
     def __init__(self, root: Path):
         self.root = root
+        self.workspace = root
 
     async def run(self, args):
         return await asyncio.to_thread(self._run_sync, args)
 
     def _run_sync(self, args):
         try:
-            with open_parent(self.root, args.path) as (directory, name):
+            # Remove only the exact workspace prefix. Keep traversal and symlink checks in open_parent.
+            path = args.path.removeprefix("./")
+            if args.path.startswith("/"):
+                prefix = str(self.workspace).rstrip("/") + "/"
+                if not args.path.startswith(prefix):
+                    raise ValueError("Path outside the project. Use a project-relative path such as src/main.py.")
+                path = args.path[len(prefix):]
+            with open_parent(self.root, path) as (directory, name):
                 return self.execute(directory, name, args)
         except FileExistsError:
             raise ValueError("File already exists. Read it and use edit_file.") from None
@@ -182,8 +190,8 @@ class EditFile(FileTool):
         return f"Edited {args.path}"
 
 
-def register(host: PluginHost) -> None:
+def register(host: PluginHost, *, workspace: Path | None = None) -> None:
     root = host.config.working_dir
-    host.add_tool(ReadFile(root, page_chars=host.config.max_output_chars - 32))
-    host.add_tool(EditFile(root))
-    host.add_tool(WriteFile(root))
+    for tool in (ReadFile(root, page_chars=host.config.max_output_chars - 32), EditFile(root), WriteFile(root)):
+        tool.workspace = workspace or root
+        host.add_tool(tool)

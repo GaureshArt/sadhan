@@ -141,7 +141,7 @@ async def generate(shell, config, prompt, log, base, effort=DEFAULT):
     host = PluginHost(config=config, bus=bus)
     host.tools = BenchmarkTools()
     host.before_tool(host.tools.check_call)
-    files.register(host)
+    files.register(host, workspace=Path("/testbed"))
     host.add_tool(BashTool(shell, config.command_timeout))
     bash_approval.register(host, interactive=False)
     host.before_tool(foreground_only)
@@ -170,7 +170,7 @@ async def generate(shell, config, prompt, log, base, effort=DEFAULT):
 
 async def smoke(shell, config):
     host = PluginHost(config=config, bus=EventBus())
-    files.register(host)
+    files.register(host, workspace=Path("/testbed"))
     try:
         tool = host.tools.get("write_file")
         await tool.run(tool.params(path="sadhan_probe.txt", content="probe\n"))
