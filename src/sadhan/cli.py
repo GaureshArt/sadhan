@@ -3,6 +3,7 @@ import warnings
 from getpass import GetPassWarning, getpass
 
 from rich.console import Console
+from rich.text import Text
 
 from .credentials import ProviderKeys
 from .event import (
@@ -31,6 +32,7 @@ from .event import (
     WebToolsChanged,
 )
 from .images import preview
+from .modalities import UNKNOWN, icons, model_line
 from .terminal import plain
 
 
@@ -83,8 +85,12 @@ class CliRenderer:
             print(plain(f"Renamed {event.name} to {event.title}"))
         elif isinstance(event, ModelsListed):
             print(plain(event.source))
+            print("   ".join(f"{glyph} {name}" for name, glyph in icons().items()))
+            width = max((Text(name).cell_len for name in event.models), default=20) + 41
+            print(model_line("Model", UNKNOWN, width, header=True).plain + "   Effort")
             for model, levels in event.models.items():
-                print(plain(f"{'*' if model == event.active else ' '} {model}   {' / '.join(levels)}"))
+                row = model_line(model, event.modalities.get(model, UNKNOWN), width, marker="*" if model == event.active else " ")
+                print(plain(f"{row.plain}   {' / '.join(levels)}"))
             print("Use /models MODEL [EFFORT] to switch.")
             if event.web_enabled:
                 print("Use /models tinyfish to configure web search and fetch.")

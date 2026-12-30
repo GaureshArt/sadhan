@@ -9,6 +9,7 @@ import litellm
 
 from .compaction import OPENROUTER_BASE, Compactor, openrouter_rows
 from .event import ModelChanged, ModelsListed
+from .modalities import UNKNOWN, ModelIO, catalog_io, router_io
 from .provider import vision_supported
 from .tools.web import configure_web
 
@@ -33,7 +34,7 @@ def model_provider(name):
     return litellm.get_llm_provider(model=name)[1]
 
 
-def discover_models(active, api_base):
+def discover_models(active, api_base, modalities=None):
     catalog = {}
     for name, info in litellm.model_cost.items():
         if info.get("mode") != "chat" or info.get("supports_function_calling") is False:
@@ -56,6 +57,8 @@ def discover_models(active, api_base):
                 name = f"{provider}/{tail}"
             else:
                 continue
+        if modalities is not None and provider not in {"ollama", "ollama_chat"}:
+            modalities[name] = catalog_io(info)
         catalog[name] = efforts(info, router_reasoning=provider == "openrouter" and info.get("supports_reasoning"))
     source = "LiteLLM catalog"
     try:
@@ -87,7 +90,7 @@ POPULAR_ROUTES = (
 )
 
 
-def router_catalog(rows):
+def router_catalog(rows, modalities=None):
     routes = {}
     for row in rows:
         if not isinstance(row, dict):
@@ -103,17 +106,20 @@ def router_catalog(rows):
             continue
         reasoning = row.get("reasoning")
         levels = reasoning.get("supported_efforts") if isinstance(reasoning, dict) else None
-        routes[f"openrouter/{slug}"] = efforts({"reasoning_effort_levels": levels}, router_reasoning="reasoning_effort" in params)
+        name = f"openrouter/{slug}"
+        if modalities is not None:
+            modalities[name] = router_io(row, modalities.get(name, UNKNOWN))
+        routes[name] = efforts({"reasoning_effort_levels": levels}, router_reasoning="reasoning_effort" in params)
     return routes
 
 
-def available_models(active, api_base):
-    catalog, source = discover_models(active, api_base)
+def available_models(active, api_base, modalities=None):
+    catalog, source = discover_models(active, api_base, modalities)
     base = api_base or os.getenv("OPENROUTER_API_BASE") or OPENROUTER_BASE
     if active.startswith(("ollama/", "ollama_chat/")) or base.rstrip("/") != OPENROUTER_BASE:
         return catalog, source
     try:
-        routes = router_catalog(openrouter_rows())
+        routes = router_catalog(openrouter_rows(), modalities)
         if not routes:
             raise ValueError("No compatible OpenRouter models")
     except (OSError, HTTPException, ValueError, KeyError, TypeError):
@@ -143,10 +149,15 @@ async def models_command(agent, request):
     if provider.token_defaults is None:
         provider.token_defaults = (agent.config.context_window, agent.config.max_output_tokens)
     if provider.catalog is None:
-        provider.catalog = await asyncio.to_thread(available_models, provider.model, provider.api_base)
+        modalities = {}
+        provider.catalog = await asyncio.to_thread(available_models, provider.model, provider.api_base, modalities)
+        provider.modalities = modalities
+        if provider.model.startswith(("ollama/", "ollama_chat/")) and provider.supports_vision:
+            provider.modalities[provider.model] = ModelIO(inputs=("text", "image"), outputs=("text",))
     models, source = provider.catalog
     if not request:
         agent.bus.emit(ModelsListed(
+            modalities=provider.modalities,
             models=models, active=provider.model, effort=provider.effort, source=source, web_enabled=agent.config.web_enabled,
             context_window=agent.config.context_window, max_output_tokens=agent.config.max_output_tokens, defaults=provider.token_defaults,
         ))
@@ -173,7 +184,8 @@ async def models_command(agent, request):
         key = selection.key
     config = agent.config.model_copy(update={"model": name, "api_base": base, **settings})
     if route in {"ollama", "ollama_chat"}:
-        await asyncio.to_thread(vision_supported, name, base)
+        if await asyncio.to_thread(vision_supported, name, base):
+            provider.modalities[name] = ModelIO(inputs=("text", "image"), outputs=("text",))
     agent.compactor = await asyncio.to_thread(Compactor, provider, config, agent.bus)
     agent.config = config
     provider.api_key = key

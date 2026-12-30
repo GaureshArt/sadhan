@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .messages import Message, ToolResultBlock, ToolUseBlock
+from .modalities import ModelIO
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +93,7 @@ class SkillInvoked(Event):
 class ModelsListed(Event):
     type: Literal["models_listed"] = "models_listed"
     models: dict[str, list[str]]
+    modalities: dict[str, ModelIO] = Field(default_factory=dict)
     active: str
     effort: str
     source: str

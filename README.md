@@ -97,6 +97,12 @@ Sadhan uses LiteLLM. The default route is `openrouter/deepseek/deepseek-v4.1-fla
 
 The picker queries OpenRouter for chat models that advertise tool support. It prioritizes exact IDs and popular routes. If discovery fails, Sadhan keeps the bundled LiteLLM catalog and adds a shortlist of OpenRouter models. A listing doesn't guarantee access with your key. Ollama and custom API bases skip the live OpenRouter lookup.
 
+The **Input → Output** columns show the formats each model advertises. Highlight a row to see the full model ID and format names. `Img` means image input or output, `Vid` means video, and `Aud` means audio. Narrow columns use initials. A question mark indicates an unknown format. Sadhan currently accepts text and image prompts.
+
+The default labels work without a patched font. If your terminal is configured to use Nerd Fonts v3, you can opt into outline icons with `SADHAN_ICONS=nerd sadhan`.
+
+Search for `vision` or `in:image` to find models for screenshots. Combine filters with names, such as `openrouter vision` or `out:image` for image output.
+
 Try searching for `z-ai/glm-5.3-flash` or launch the route directly with provider credentials already configured.
 
 ```bash
@@ -188,7 +194,7 @@ History holds up to 100 prompts from the current conversation, including steerin
 
 ### Use images
 
-Choose a vision model with `/models`. Sadhan checks LiteLLM’s vision flag or the selected Ollama model's capabilities.
+Choose a vision model with `/models`. Sadhan checks the discovered model formats, LiteLLM’s vision flag or the selected Ollama model's capabilities.
 
 | Prompt input | Terminal UI | Plain mode and one-shot CLI |
 | --- | --- | --- |

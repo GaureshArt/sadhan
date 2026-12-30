@@ -17,6 +17,7 @@ from pydantic import BaseModel, SecretStr, ValidationError
 from .event import CostReported
 from .images import MAX_IMAGES, ImageBlock
 from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
+from .modalities import ModelIO
 
 litellm.suppress_debug_info = True
 
@@ -115,6 +116,7 @@ class LiteLLMProvider(Provider):
         self.api_key: SecretStr | None = None
         self.choose_key = None
         self.catalog = None
+        self.modalities: dict[str, ModelIO] = {}
         self.effort = "default"
         self.on_reasoning: TextCallback | None = None
         self._continuation: tuple[Message, str, str | None, dict] | None = None
@@ -122,6 +124,9 @@ class LiteLLMProvider(Provider):
 
     @property
     def supports_vision(self) -> bool:
+        info = self.modalities.get(self.model)
+        if info and info.inputs and "unknown" not in info.inputs:
+            return "image" in info.inputs
         return vision_supported(self.model, self.api_base)
 
     def _assistant_to_wire(self, message: Message) -> dict:
