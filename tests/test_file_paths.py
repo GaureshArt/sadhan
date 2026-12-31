@@ -24,3 +24,22 @@ def test_absolute_paths_cannot_escape_file_guards(tmp_path, path):
     read.workspace = Path("/testbed")
     with pytest.raises(ValueError, match="outside|relative|protected|Symlinks"):
         read._run_sync(ReadParams(path=path))
+
+
+def test_turn_diff_combines_edits_with_original_dirty_contents(tmp_path):
+    from sadhan.changes import TurnChanges
+    from sadhan.tools.files import EditFile, EditParams, WriteFile
+
+    path = tmp_path / "dirty"
+    path.write_text("local work\nold\n")
+    changes = TurnChanges()
+    editor, writer = EditFile(tmp_path), WriteFile(tmp_path)
+    editor.on_change = writer.on_change = changes.record
+    editor._run_sync(EditParams(path="./dirty", old_text="old", new_text="middle"))
+    editor._run_sync(EditParams(path=str(path), old_text="middle", new_text="new"))
+    writer._run_sync(WriteParams(path="empty", content=""))
+    preview = changes.preview().plain
+    assert "local work" in preview and "-old" in preview and "+new" in preview and "middle" not in preview
+    assert "Created  'empty'" in preview
+    changes.reset()
+    assert not changes.files

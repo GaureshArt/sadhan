@@ -112,9 +112,19 @@ class FileTool(Tool):
     def __init__(self, root: Path):
         self.root = root
         self.workspace = root
+        self.on_change = None
 
     async def run(self, args):
-        return await asyncio.to_thread(self._run_sync, args)
+        if self.on_change is None:
+            return await asyncio.to_thread(self._run_sync, args)
+        # Do not let a cancelled turn leave a write running against the next checkpoint.
+        write = asyncio.create_task(asyncio.to_thread(self._run_sync, args))
+        try:
+            return await asyncio.shield(write)
+        except asyncio.CancelledError:
+            with suppress(Exception):
+                await write
+            raise
 
     def _run_sync(self, args):
         try:
@@ -126,7 +136,7 @@ class FileTool(Tool):
                     raise ValueError("Path outside the project. Use a project-relative path such as src/main.py.")
                 path = args.path[len(prefix):]
             with open_parent(self.root, path) as (directory, name):
-                return self.execute(directory, name, args)
+                return self.execute(directory, name, args, path)
         except FileExistsError:
             raise ValueError("File already exists. Read it and use edit_file.") from None
         except FileNotFoundError:
@@ -138,7 +148,7 @@ class FileTool(Tool):
                 raise ValueError("Use real directories for parent components. Symlinks are unsupported.") from None
             raise ValueError(f"{args.path}: {exc.strerror}") from None
 
-    def execute(self, directory, name, args):
+    def execute(self, directory, name, args, path):
         raise NotImplementedError
 
 
@@ -151,7 +161,7 @@ class ReadFile(FileTool):
         super().__init__(root)
         self.page_chars = page_chars
 
-    def execute(self, directory, name, args):
+    def execute(self, directory, name, args, path):
         text, _ = read_text(directory, name)
         if args.offset > len(text):
             raise ValueError("Offset exceeds the file length. Start again at offset 0.")
@@ -165,8 +175,10 @@ class WriteFile(FileTool):
     description = "Create a new UTF-8 file at a project-relative path. Its parent must already exist. Fails if the file exists."
     params = WriteParams
 
-    def execute(self, directory, name, args):
+    def execute(self, directory, name, args, path):
         save_text(directory, name, args.content)
+        if self.on_change:
+            self.on_change(path, None, args.content, None, os.stat(name, dir_fd=directory, follow_symlinks=False))
         return f"Created {args.path}"
 
 
@@ -175,7 +187,7 @@ class EditFile(FileTool):
     description = "Replace one exact match in an existing UTF-8 file. Read it first and include enough context for a unique match."
     params = EditParams
 
-    def execute(self, directory, name, args):
+    def execute(self, directory, name, args, path):
         text, original = read_text(directory, name)
         start = text.find(args.old_text)
         if start < 0:
@@ -186,7 +198,10 @@ class EditFile(FileTool):
             return f"Already identical: {args.path}"
 
         end = start + len(args.old_text)
-        save_text(directory, name, text[:start] + args.new_text + text[end:], original)
+        updated = text[:start] + args.new_text + text[end:]
+        save_text(directory, name, updated, original)
+        if self.on_change:
+            self.on_change(path, text, updated, original, os.stat(name, dir_fd=directory, follow_symlinks=False))
         return f"Edited {args.path}"
 
 

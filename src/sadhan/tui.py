@@ -17,6 +17,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Collapsible, Link, OptionList, Static, TextArea
 
 from .agent import STEERING_SKIP
+from .changes import TurnChanges
 from .clipboard import load_clipboard_images, read_clipboard, write_clipboard
 from .config_picker import ConfigPicker
 from .event import (
@@ -54,6 +55,7 @@ from .sessions import export_chat, start_session
 from .skills import list_skills, read_skill
 from .terminal import plain
 from .tools.bash import local_bash
+from .tools.files import EditFile, WriteFile
 
 WORDMARK = """                  █  █
 ▄▀▀▀▀   ▀▀▀▄  ▄▀▀▀█  █▀▀▀▄   ▀▀▀▄  █▀▀▀▄
@@ -77,6 +79,7 @@ BUILTIN_COMMANDS = {
     "stats": "Show session usage, performance and spending",
     "compact": "Summarize older turns in the active context",
     "init": "Preview and create project instructions in AGENTS.md",
+    "diff": "Review the last turn’s file tool changes",
     "exit": "Quit Sadhan",
 }
 
@@ -422,6 +425,7 @@ class TerminalUI(App):
         self.image_numbers = count(1)
         self.pending_images: list[tuple[ImageBlock, ...]] = []
         self.prompts: deque[str] = deque(maxlen=100)
+        self.changes = TurnChanges()
         self.history = []
         self.history_offset = 0
         self.draft = ""
@@ -441,6 +445,10 @@ class TerminalUI(App):
 
     async def interact(self, agent, run_prompt):
         self.agent = agent
+        for name in ("edit_file", "write_file"):
+            tool = agent.tools.get(name)
+            if isinstance(tool, (EditFile, WriteFile)) and tool.root == self.root:
+                tool.on_change = self.changes.record
         self.provider = agent.provider
         agent.provider.choose_key = self.choose_key
         self.session_keys = {}
@@ -726,6 +734,7 @@ class TerminalUI(App):
             self.save_warning.update(plain(event.warning))
             self.save_warning.display = True
         elif isinstance(event, SessionOpened):
+            self.changes.reset()
             self.attachments.clear()
             self.show_attachments()
             self.prompts.clear()
@@ -784,6 +793,7 @@ class TerminalUI(App):
             self.reply_text = ""
         elif isinstance(event, StepStarted):
             if event.step == 1:
+                self.changes.reset()
                 self.cost = ""
                 self.footer_info.update(plain(self.model + self.context))
             self.thinking = None
@@ -1089,6 +1099,10 @@ class TerminalUI(App):
             if await self.push_screen_wait(ConfirmReport("Create AGENTS.md in the project root?", draft)):
                 await asyncio.to_thread(create_instructions, self.root, draft)
                 self.notice("Created AGENTS.md. Mention @AGENTS.md to include it in a prompt.")
+            return True
+        if query == "/diff":
+            body = await asyncio.to_thread(self.changes.preview)
+            self.push_screen(Report("Last turn · File tool changes", body))
             return True
         if query == "/help":
             self.push_screen(Report("Sadhan commands", help_text()))
