@@ -69,6 +69,7 @@ BUILTIN_COMMANDS = {
     "skills": "Browse installed project skills",
     "help": "Show commands, shortcuts and examples",
     "clear": "Clear the screen and keep conversation context",
+    "copy": "Copy the latest assistant response",
     "exit": "Quit Sadhan",
 }
 
@@ -401,6 +402,7 @@ class TerminalUI(App):
         self.image_numbers = count(1)
         self.pending_images: list[tuple[ImageBlock, ...]] = []
         self.prompts: deque[str] = deque(maxlen=100)
+        self.history = []
         self.history_offset = 0
         self.draft = ""
         self.busy = False
@@ -534,9 +536,8 @@ class TerminalUI(App):
             self.show_attachments()
             self.input_box.focus()
 
-    async def copy_selection(self, image=None):
-        text = None
-        if image is None:
+    async def copy_selection(self, image=None, *, text=None):
+        if image is None and text is None:
             text = self.input_box.selected_text or self.screen.get_selected_text()
             image = self.selected_image or (self.attachments[-1] if self.attachments else None)
         if not text and not image:
@@ -718,6 +719,7 @@ class TerminalUI(App):
             self.reply = self.thinking = None
             self.reply_text = self.reasoning_text = ""
             self.tools.clear()
+            self.history = list(event.messages)
             self.notice(f"Opened {event.name} · Session {event.cost_summary}")
             for message in event.messages:
                 self.replay(message)
@@ -799,6 +801,7 @@ class TerminalUI(App):
         elif isinstance(event, ContextCompacted):
             self.notice(f"Context compacted · {event.before_tokens} → {event.after_tokens} tokens")
         if isinstance(event, MessageCommitted):
+            self.history.append(event.message)
             self.show_images(event.message)
 
     def select_model(self, selection):
@@ -1033,6 +1036,13 @@ class TerminalUI(App):
             self.reply = self.thinking = None
             self.reply_text = self.reasoning_text = ""
             self.notify("Screen cleared · Context retained", timeout=2)
+            return True
+        if query == "/copy":
+            answer = next((m.text for m in reversed(self.history) if m.role == "assistant" and m.text.strip()), None)
+            if answer:
+                await self.copy_selection(text=answer)
+            else:
+                self.notify("No assistant text to copy yet.")
             return True
         if query == "/help":
             self.push_screen(Report("Sadhan commands", help_text()))

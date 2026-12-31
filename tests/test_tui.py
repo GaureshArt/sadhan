@@ -316,3 +316,21 @@ def test_clear_only_removes_visible_rows(tmp_path):
             assert app.history[0].text == "original" and app.prompts[-1] == "original"
 
     asyncio.run(check())
+
+
+def test_copy_uses_last_answer_after_clear(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    clipboard = AsyncMock(return_value=True)
+    monkeypatch.setattr("sadhan.tui.write_clipboard", clipboard)
+    app = TerminalUI(tmp_path, "test/model")
+
+    async def check():
+        async with app.run_test() as pilot:
+            app.handle(MessageCommitted(message=Message(role="assistant", content=[TextBlock(text="answer")])))
+            app.handle(MessageCommitted(message=Message.user("follow-up")))
+            await pilot.press(*"/clear", "enter", *"/copy", "enter")
+            await pilot.pause()
+            clipboard.assert_awaited_once_with("answer")
+
+    asyncio.run(check())
