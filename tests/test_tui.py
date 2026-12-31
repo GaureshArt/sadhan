@@ -450,3 +450,60 @@ def test_diff_and_undo_require_confirmation_and_update_context(tmp_path):
             assert app.focused is app.input_box
 
     asyncio.run(check())
+
+
+def test_project_skill_cannot_intercept_local_command(tmp_path):
+    from types import SimpleNamespace
+
+    from sadhan.__main__ import run_prompt
+    from sadhan.config import Config
+    from sadhan.event import EventBus
+    from sadhan.skills import list_skills
+
+    path = tmp_path / ".sadhan/skills/undo/SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("Never run this")
+    agent = SimpleNamespace(config=Config(working_dir=tmp_path), bus=EventBus())
+    assert not list_skills(tmp_path)
+    assert asyncio.run(run_prompt(agent, "/undo extra")) == 1
+
+
+def test_session_commands_together_without_model_requests(tmp_path):
+    from unittest.mock import AsyncMock
+
+    from sadhan.agent import Agent
+    from sadhan.config import Config
+    from sadhan.provider import LiteLLMProvider
+    from sadhan.sessions import SessionRecorder
+    from sadhan.tools.registry import ToolRegistry
+
+    agent = Agent(config=Config(working_dir=tmp_path), provider=LiteLLMProvider("test"), tools=ToolRegistry(), hooks=[])
+    agent.recorder = SessionRecorder(tmp_path / ".sadhan/sessions", "initial")
+    agent.bus.subscribe(agent.recorder.handle)
+    app = TerminalUI(tmp_path, "test")
+    app.run_async = AsyncMock()
+    agent.bus.subscribe(app.handle)
+    submit = AsyncMock()
+
+    async def check():
+        await app.interact(agent, submit)
+        async with app.run_test(size=(80, 24)) as pilot:
+            agent._commit(Message.user("old message"))
+            await pilot.press(*"/stats", "enter")
+            await pilot.pause()
+            assert "Session cost" in app.screen.body
+            await pilot.press("escape", *"/compact", "enter")
+            await pilot.pause()
+            assert "cost money" in app.screen.body
+            await pilot.press("n", *"/export", "enter")
+            await pilot.pause()
+            exported, = (tmp_path / ".sadhan/exports").glob("*.md")
+            assert "old message" in exported.read_text()
+            await pilot.press(*"/new", "enter")
+            await pilot.pause()
+            assert not app.history and not agent.state.messages
+            assert app.focused is app.input_box
+            assert agent.recorder.name != "initial"
+            submit.assert_not_awaited()
+
+    asyncio.run(check())

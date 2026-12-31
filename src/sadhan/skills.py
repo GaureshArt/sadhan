@@ -5,6 +5,8 @@ import stat
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+from .terminal import BUILTIN_COMMANDS
+
 MAX_SKILL_BYTES = 16 * 1024
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -14,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 def _valid_name(name: str) -> bool:
-    return name not in {"skills", "sessions", "models", "resume", "continue", "exit"} and NAME.fullmatch(name) is not None
+    return name not in BUILTIN_COMMANDS and NAME.fullmatch(name) is not None
 
 
 @contextmanager

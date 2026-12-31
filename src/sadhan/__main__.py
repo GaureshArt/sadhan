@@ -22,7 +22,7 @@ from .preferences import Preferences
 from .provider import LiteLLMProvider, vision_supported
 from .sessions import SessionRecorder, latest_session_name, load_session, sessions_command, validate_id
 from .skills import list_skills, load_skill
-from .terminal import plain
+from .terminal import BUILTIN_COMMANDS, plain
 from .tools.bash import BashTool, local_bash
 from .tools.files import register as register_files
 from .tools.skills import register as register_skills
@@ -81,9 +81,11 @@ async def run_prompt(agent: Agent, query: str, *, images=()) -> int:
                 names = await asyncio.to_thread(list_skills, root)
                 agent.bus.emit(SkillsListed(names=tuple(names)))
                 return 0
+            if name in BUILTIN_COMMANDS:
+                raise ValueError(f"Use /{name} without arguments in the terminal UI.")
             instructions = await asyncio.to_thread(load_skill, root, name)
         except (OSError, ValueError) as exc:
-            agent.bus.emit(ErrorOccurred(error=str(exc) if name in {"models", "sessions", "resume", "continue", "exit"} else f"Skill error: {exc}"))
+            agent.bus.emit(ErrorOccurred(error=str(exc) if name in BUILTIN_COMMANDS else f"Skill error: {exc}"))
             return 1
 
         agent.bus.emit(SkillInvoked(name=name))

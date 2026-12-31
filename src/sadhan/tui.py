@@ -54,7 +54,7 @@ from .project import create_instructions, draft_instructions
 from .session_picker import SessionPicker
 from .sessions import export_chat, start_session
 from .skills import list_skills, read_skill
-from .terminal import plain
+from .terminal import BUILTIN_COMMANDS, plain
 from .tools.bash import local_bash
 from .tools.files import EditFile, WriteFile
 
@@ -63,27 +63,6 @@ WORDMARK = """                  █  █
  ▀▀▀▄  ▄▀▀▀█  █   █  █   █  ▄▀▀▀█  █   █
 ▀▀▀▀    ▀▀▀▀   ▀▀▀▀  ▀   ▀   ▀▀▀▀  ▀   ▀"""
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-
-
-BUILTIN_COMMANDS = {
-    "models": "Choose a model and reasoning effort",
-    "config": "Set tokens, temperature, run limits and session budget",
-    "sessions": "Open or rename a saved session",
-    "resume": "Choose a saved session in this project",
-    "continue": "Open the most recently active session",
-    "skills": "Browse installed project skills",
-    "help": "Show commands, shortcuts and examples",
-    "clear": "Clear the screen and keep conversation context",
-    "copy": "Copy the latest assistant response",
-    "export": "Save chat text to a private Markdown file",
-    "new": "Start a fresh conversation and reset Bash",
-    "stats": "Show session usage, performance and spending",
-    "compact": "Summarize older turns in the active context",
-    "init": "Preview and create project instructions in AGENTS.md",
-    "diff": "Review the last turn’s file tool changes",
-    "undo": "Confirm rollback of the last turn’s file tool changes",
-    "exit": "Quit Sadhan",
-}
 
 
 def command_descriptions(root):
@@ -176,11 +155,13 @@ class Report(ModalScreen):
         self.heading = heading
         self.body = body
 
+    hint = "↑↓ scroll   ·   PgUp/PgDn page   ·   Esc close"
+
     def compose(self) -> ComposeResult:
         yield Static(self.heading, markup=False, classes="heading")
         with VerticalScroll():
             yield Static(self.body, markup=False)
-        yield Static("↑↓ scroll   ·   PgUp/PgDn page   ·   Esc close", classes="hint")
+        yield Static(self.hint, classes="hint")
 
     def action_close(self):
         self.dismiss()
@@ -203,11 +184,7 @@ def help_text():
 class ConfirmReport(Report):
     BINDINGS = [("y", "confirm", "Confirm"), ("n", "close", "Cancel")]
 
-    def compose(self) -> ComposeResult:
-        yield Static(self.heading, markup=False, classes="heading")
-        with VerticalScroll():
-            yield Static(self.body, markup=False)
-        yield Static("y confirm   ·   n or Esc cancel", classes="hint")
+    hint = "y confirm   ·   n or Esc cancel"
 
     def action_confirm(self):
         self.dismiss(True)
@@ -1127,7 +1104,7 @@ class TerminalUI(App):
     @work
     async def execute(self, query, images=()):
         query = query.strip() if query.startswith("/") else query
-        if query.strip() == "/config":
+        if query == "/config":
             self.busy = False
             self.push_screen(ConfigPicker(self.agent.config, self.agent.session_cost().summary), self.apply_config)
             return
