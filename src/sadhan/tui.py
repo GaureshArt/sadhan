@@ -684,7 +684,7 @@ class TerminalUI(App):
             self.reply = self.thinking = None
             self.reply_text = self.reasoning_text = ""
             self.tools.clear()
-            self.notice(f"Opened {event.name}")
+            self.notice(f"Opened {event.name} · Session {event.cost_summary}")
             for message in event.messages:
                 self.replay(message)
         elif isinstance(event, SessionRenamed):

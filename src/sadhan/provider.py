@@ -121,6 +121,7 @@ class LiteLLMProvider(Provider):
         self.catalog = None
         self.modalities: dict[str, ModelIO] = {}
         self.effort = "default"
+        self.on_charge: Callable[[float | None, bool], None] | None = None
         self.on_reasoning: TextCallback | None = None
         self._continuation: tuple[Message, str, str | None, dict] | None = None
         self.api_base: str | None = api_base or None
@@ -264,11 +265,15 @@ class LiteLLMProvider(Provider):
                 raise ValueError
         except Exception:
             self._incomplete = True
+            if self.on_charge:
+                self.on_charge(None, False)
             if self.max_cost is not None:
                 raise CostLimitError("Cannot determine request cost. Stopping because a spending limit is set.") from None
             return
         self._estimated |= estimated
         self.spent += cost
+        if self.on_charge:
+            self.on_charge(cost, estimated)
 
     def _collect_usage(self, response: Any) -> Usage | None:
         raw = getattr(response, "usage", None)

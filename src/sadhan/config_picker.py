@@ -39,7 +39,7 @@ class ConfigPicker(ModalScreen[tuple[Config, Preferences] | None]):
                 with Horizontal():
                     yield Static(label)
                     yield Input("" if value is None else str(value), placeholder=hint, id=key, compact=True)
-            yield Static(f"Session {self.session_summary} since launch", classes="hint")
+            yield Static(f"Session {self.session_summary}", classes="hint")
             yield Static("Budgets stop the next request. A single request can exceed the limit.", classes="hint")
             yield Static("Clear a field to restore its default. Changes apply from the next prompt.", classes="hint")
             yield Button("Save and apply", variant="primary", compact=True)

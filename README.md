@@ -239,9 +239,11 @@ Limits reset when you start a new run. Steering shares the current run's remaini
 | `--max-tool-calls` | Individual tool attempts, including blocked calls |
 | `--timeout` | Elapsed seconds during the agent run, including tools, approvals and retry delays |
 | `--max-cost` | USD threshold per run, including summarization |
-| `--max-session-cost` | USD threshold per conversation for this process |
+| `--max-session-cost` | USD threshold per conversation including saved charges |
 
-In `/config`, set **Run budget** to `0.05` and **Session budget** to `0.20` to allow up to $0.05 per prompt within a $0.20 conversation budget. The smaller remaining allowance applies before each request. Switching models keeps the same total. Opening another conversation uses its own total. Returning to the first restores its spend. Restarting Sadhan resets these in-memory counters, even when resuming a saved transcript.
+In `/config`, set **Run budget** to `0.05` and **Session budget** to `0.20` to allow up to $0.05 per prompt within a $0.20 conversation budget. The smaller remaining allowance applies before each request. Switching models keeps the same total. Opening another conversation uses its own total. Sadhan saves individual charges alongside messages in the project’s session transcript. Resuming or continuing a session restores its spending, including estimated charges, and applies the current session limit. Each new prompt starts with a fresh run budget.
+
+Older transcripts lack pricing history. If the total is unknown or partial, a session budget blocks further requests. Start a fresh session for a new budget, or clear the session limit in `/config` to continue with only a run limit.
 
 Sadhan tracks cost per run, including summarization and response corrections, even without a spending limit. The model receives the running total and any remaining budget each step. The terminal displays updated totals after requests. A `~` marks totals that include LiteLLM estimates. If pricing is unavailable, uncapped runs continue with an unknown or partial total. With either budget enabled, missing pricing stops the run. A request can exceed the threshold before its cost is known. Failed or interrupted requests can also incur charges without reporting usage. Set a separate spending limit on your provider key for billing protection.
 

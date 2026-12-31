@@ -9,9 +9,9 @@ from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
-from .event import Event, EventBus, MessageCommitted, SessionOpened, SessionRenamed, SessionSaveFailed, SessionsListed
+from .event import CostReported, Event, EventBus, MessageCommitted, SessionOpened, SessionRenamed, SessionSaveFailed, SessionsListed
 from .messages import Message
 from .state import State
 
@@ -54,17 +54,39 @@ def session_file(fd, name, mode):
     return os.fdopen(handle, mode, encoding="utf-8")
 
 
-def load_messages(path: Path) -> list[Message]:
+class Charge(BaseModel, strict=True, extra="forbid"):
+    usd: float | None = Field(ge=0, allow_inf_nan=False)
+    estimated: bool
+
+
+def load_session(path: Path) -> tuple[list[Message], CostReported]:
     validate_id(path.stem)
     messages = []
+    spent = 0.0
+    estimated = incomplete = False
     with directory(path.parent) as fd, session_file(fd, path.name, "r") as stream:
         for i, line in enumerate(stream, 1):
             if line.strip():
                 try:
-                    messages.append(Message.model_validate(json.loads(line)["message"]))
+                    record = json.loads(line)
+                    if "charge" in record:
+                        charge = Charge.model_validate(record["charge"])
+                        spent += charge.usd or 0
+                        estimated |= charge.estimated
+                        incomplete |= charge.usd is None
+                        continue
+                    message = Message.model_validate(record["message"])
+                    messages.append(message)
+                    if record.get("v") != 2 and message.role == "assistant":
+                        incomplete = True  # Older transcripts did not record charges.
                 except (ValueError, ValidationError, KeyError, TypeError):
+                    incomplete = True
                     logger.warning("%s line %d unreadable, skipping", path.name, i)
-    return messages
+    return messages, CostReported(spent=spent, limit=None, estimated=estimated, incomplete=incomplete)
+
+
+def load_messages(path: Path) -> list[Message]:
+    return load_session(path)[0]
 
 
 def session_activity(fd):
@@ -159,13 +181,20 @@ class SessionRecorder:
                     os.unlink(temp, dir_fd=fd)
 
     def handle(self, event: Event) -> None:
-        if not isinstance(event, MessageCommitted) or self.saving_failed:
+        if isinstance(event, MessageCommitted):
+            self._append({"message": event.message.model_dump(mode="json")}, event.original_prompt)
+
+    def record_charge(self, usd: float | None, estimated: bool) -> None:
+        self._append({"charge": Charge(usd=usd, estimated=estimated).model_dump()})
+
+    def _append(self, data: dict, original_prompt: str | None = None) -> None:
+        if self.saving_failed:
             return
-        record = {"v": 1, "ts": datetime.now(UTC).isoformat(), "message": event.message.model_dump(mode="json")}
+        record = {"v": 2, "ts": datetime.now(UTC).isoformat(), **data}
         try:
             with directory(self.sessions_dir) as fd, session_file(fd, self.name + ".jsonl", "a") as stream:
-                if event.original_prompt is not None and stream.tell() == 0:
-                    record["prompt_title"] = prompt_title(event.original_prompt)
+                if original_prompt is not None and stream.tell() == 0:
+                    record["prompt_title"] = prompt_title(original_prompt)
                 stream.write(json.dumps(record, ensure_ascii=False) + "\n")
         except OSError as exc:
             self.saving_failed = True
@@ -186,16 +215,17 @@ async def sessions_command(agent, request, *, resume=False):
         name = validate_id(parts[1])
         if name != recorder.name:
             path = recorder.sessions_dir / (name + ".jsonl")
-            history = await asyncio.to_thread(load_messages, path)
+            history, cost = await asyncio.to_thread(load_session, path)
             bash = getattr(agent, "tools", {}).get("bash")
             if bash is not None:
                 await bash.close()
             agent.state = State(messages=history)
             recorder.name = name
+            agent.restore_session_cost(cost)
             recorder.saving_failed = False
             if agent.compactor:
                 agent.compactor = await asyncio.to_thread(type(agent.compactor), agent.provider, agent.config, agent.bus)
-        agent.bus.emit(SessionOpened(name=name, messages=agent.state.messages))
+        agent.bus.emit(SessionOpened(name=name, messages=agent.state.messages, cost_summary=agent.session_cost().summary))
     elif parts[0] == "rename" and len(parts) == 3:
         await asyncio.to_thread(recorder.rename, parts[1], parts[2])
         agent.bus.emit(SessionRenamed(name=parts[1], title=parts[2]))

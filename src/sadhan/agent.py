@@ -165,6 +165,17 @@ class Agent:
     def _session_id(self) -> str:
         return getattr(getattr(self, "recorder", None), "name", "")
 
+    def restore_session_cost(self, cost: CostReported) -> None:
+        # Preserve charges still in memory if writing the transcript failed.
+        previous = self._session_costs.get(self._session_id)
+        if previous:
+            cost = CostReported(
+                spent=max(cost.spent, previous.spent), limit=None,
+                incomplete=cost.incomplete or previous.incomplete,
+                estimated=cost.estimated or previous.estimated,
+            )
+        self._session_costs[self._session_id] = cost
+
     def session_cost(self, run: CostReported | None = None) -> CostReported:
         previous = self._session_costs.get(self._session_id)
         costs = [cost for cost in (previous, run) if cost is not None]

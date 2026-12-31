@@ -80,7 +80,7 @@ class CliRenderer:
         elif isinstance(event, SessionSaveFailed):
             print(plain(event.warning), file=sys.stderr, flush=True)
         elif isinstance(event, SessionOpened):
-            print(plain(f"Opened {event.name} ({len(event.messages)} messages)"))
+            print(plain(f"Opened {event.name} ({len(event.messages)} messages) · Session {event.cost_summary}"))
         elif isinstance(event, SessionRenamed):
             print(plain(f"Renamed {event.name} to {event.title}"))
         elif isinstance(event, ModelsListed):

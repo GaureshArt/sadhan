@@ -60,6 +60,7 @@ class SessionsListed(Event):
 
 class SessionOpened(Event):
     type: Literal["session_opened"] = "session_opened"
+    cost_summary: str = ""
     name: str
     messages: list[Message]
 

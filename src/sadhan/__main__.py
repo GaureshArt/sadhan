@@ -17,7 +17,7 @@ from .models import DEFAULT, LEVELS, models_command
 from .plugins import PluginHost, load_plugins
 from .preferences import Preferences
 from .provider import LiteLLMProvider, vision_supported
-from .sessions import SessionRecorder, latest_session_name, load_messages, sessions_command, validate_id
+from .sessions import SessionRecorder, latest_session_name, load_session, sessions_command, validate_id
 from .skills import list_skills, load_skill
 from .terminal import plain
 from .tools.bash import BashTool, local_bash
@@ -190,16 +190,13 @@ async def amain(
         session_path = session_dir / f"{name}.jsonl"
         if not session_path.exists():
             raise SystemExit(f"Sadhan: No such session: {session_path}")
-        history = load_messages(session_path)
     elif cont:
         try:
             name = latest_session_name(session_dir)
         except FileNotFoundError:
             raise SystemExit(f"Sadhan: No sessions in {session_dir} yet") from None
-        history = load_messages(session_dir / f"{name}.jsonl")
     if name:
-        notify = tui.notice if tui else print
-        notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages)")
+        history, saved_cost = load_session(session_dir / f"{name}.jsonl")
     provider = LiteLLMProvider(config.model, config.api_base)
     provider.effort = effort
     provider.preferences = preferences
@@ -222,6 +219,11 @@ async def amain(
     bus.subscribe(recorder.handle)
     agent = Agent(provider=provider, config=config, tools=host.tools, bus=bus, hooks=host.before_tool_hooks, history=history, compactor=compactor)
     agent.recorder = recorder
+    provider.on_charge = recorder.record_charge
+    if name:
+        agent.restore_session_cost(saved_cost)
+        notify = tui.notice if tui else print
+        notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages) · Session {agent.session_cost().summary}")
     try:
         if prompt is not None:
             return await run_prompt(agent, prompt)
@@ -251,7 +253,7 @@ def main() -> int:
     parser.add_argument("--max-tool-calls", type=int, help="maximum tool calls per prompt")
     parser.add_argument("--timeout", type=float, help="wall-clock seconds per agent run")
     parser.add_argument("--max-cost", type=float, help="stop further model requests at this USD cost per prompt")
-    parser.add_argument("--max-session-cost", type=float, help="USD limit per conversation during this process")
+    parser.add_argument("--max-session-cost", type=float, help="USD limit per conversation including saved charges")
     parser.add_argument("--no-web", action="store_true", help="disable web_search and web_fetch")
     parser.add_argument("--no-files", action="store_true", help="disable read_file, edit_file and write_file")
     parser.add_argument("--allow-project-plugins", action="store_true", help="load trusted Python plugins from this project's .sadhan/plugins/")

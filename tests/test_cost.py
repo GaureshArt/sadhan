@@ -151,3 +151,59 @@ def test_unknown_session_cost_blocks_later_prompts(monkeypatch):
     assert agent.session_cost().incomplete
     assert asyncio.run(agent.run("blocked")) is None
     assert completion.await_count == 1
+
+
+def test_saved_budget_survives_resume_and_continue(tmp_path, monkeypatch):
+    from sadhan import __main__ as cli
+    from sadhan.preferences import Preferences
+    from sadhan.sessions import load_session
+
+    async def stream():
+        yield NS(choices=[])
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    Preferences.save(Config(max_session_cost=0.06))
+    completion = AsyncMock(side_effect=lambda **kwargs: stream())
+    monkeypatch.setattr(cli, "Compactor", lambda *_: None)
+    monkeypatch.setattr("sadhan.provider.acompletion", completion)
+    monkeypatch.setattr("sadhan.provider.litellm.completion_cost", Mock(return_value=0.01))
+    monkeypatch.setattr("sadhan.provider.stream_chunk_builder", Mock(side_effect=[response(0.02, ""), response(), response(0.03)]))
+
+    def launch(resume=None, cont=False):
+        return asyncio.run(cli.amain("test", None, tmp_path, resume, cont=cont, prompt="hello", web=False))
+
+    assert launch() == 0
+    path, = (tmp_path / ".sadhan/sessions").glob("*.jsonl")
+    messages, cost = load_session(path)
+    assert len(messages) == 2
+    assert cost.spent == pytest.approx(0.03)
+    assert cost.estimated and not cost.incomplete
+    assert launch(resume=path.stem) == 0
+    assert "$0.03 left" in completion.await_args.kwargs["messages"][-1]["content"]
+    assert launch(cont=True) == 1
+    assert completion.await_count == 3
+    assert load_session(path)[1].spent == pytest.approx(0.06)
+
+
+def test_open_session_restores_cost_and_flags_unpriced_history(tmp_path):
+    import json
+
+    from sadhan.sessions import SessionRecorder, load_session, sessions_command
+
+    directory = tmp_path / ".sadhan/sessions"
+    recorder = SessionRecorder(directory, "saved")
+    recorder.record_charge(0.2, False)
+    agent = Agent(provider=LiteLLMProvider("test"), config=Config(max_session_cost=0.3), tools=ToolRegistry(), hooks=[])
+    agent.recorder = SessionRecorder(directory, "other")
+    asyncio.run(sessions_command(agent, "open saved"))
+    assert agent.session_cost().spent == 0.2
+    recorder.record_charge(None, False)
+    assert load_session(directory / "saved.jsonl")[1].incomplete
+    legacy = directory / "legacy.jsonl"
+    message = agent.provider._from_response(response()).model_dump(mode="json")
+    legacy.write_text(json.dumps({"v": 1, "message": message}) + "\n")
+    asyncio.run(sessions_command(agent, "open legacy"))
+    assert agent.state.messages[0].text == "done"
+    assert agent.session_cost().incomplete
+    assert asyncio.run(agent.run("blocked")) is None
+    assert agent.progress.stop_reason == "session_budget"
