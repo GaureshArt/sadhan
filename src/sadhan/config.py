@@ -50,6 +50,7 @@ class Config(BaseModel):
     max_tool_calls: int | None = Field(None, gt=0)
     timeout: float | None = Field(None, gt=0, allow_inf_nan=False)
     max_cost: float | None = Field(None, gt=0, allow_inf_nan=False)
+    max_session_cost: float | None = Field(None, gt=0, allow_inf_nan=False)
     max_consecutive_errors: int = Field(5, gt=0)
     web_enabled: bool = True
     working_dir: Path = Field(default_factory=Path.cwd)

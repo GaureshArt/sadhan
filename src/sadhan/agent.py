@@ -1,5 +1,6 @@
 import asyncio
 from collections import deque
+from math import isclose
 from time import monotonic
 
 import httpx
@@ -99,6 +100,7 @@ class Agent:
         self.hooks = hooks
         self._is_step_tool_failed = False
         self.compactor = compactor
+        self._session_costs: dict[str, CostReported] = {}
         self._steering: deque[Message] | None = None
 
     def steer(self, query: str, *, images: tuple[ImageBlock, ...] = ()) -> bool:
@@ -149,7 +151,7 @@ class Agent:
                 break
 
         if prepared:
-            if getattr(self.config, "max_cost", None) is not None:
+            if self.config.max_cost is not None or self.config.max_session_cost is not None:
                 self.provider.check_budget()
             if isinstance(self.provider, LiteLLMProvider):
                 self.provider.clear_continuation()
@@ -158,6 +160,20 @@ class Agent:
             self._correction = None
             for message in prepared:
                 self._commit(message, self._steering.popleft().text, steering=True)
+
+    @property
+    def _session_id(self) -> str:
+        return getattr(getattr(self, "recorder", None), "name", "")
+
+    def session_cost(self, run: CostReported | None = None) -> CostReported:
+        previous = self._session_costs.get(self._session_id)
+        costs = [cost for cost in (previous, run) if cost is not None]
+        return CostReported(
+            spent=sum(cost.spent for cost in costs),
+            limit=self.config.max_session_cost,
+            estimated=any(cost.estimated for cost in costs),
+            incomplete=any(cost.incomplete for cost in costs),
+        )
 
     def _cost_status(self) -> CostReported | None:
         return getattr(self.provider, "cost_status", None)
@@ -338,8 +354,18 @@ class Agent:
         self._correction = None
         self._correction_count = 0
         self._is_step_tool_failed = False
-        if self.config.max_cost is not None or hasattr(self.provider, "reset_budget"):
-            self.provider.reset_budget(self.config.max_cost)
+        budget = self.config.max_cost
+        if self.config.max_session_cost is not None:
+            session = self.session_cost()
+            if session.incomplete or session.spent >= session.limit or isclose(session.spent, session.limit, rel_tol=1e-12):
+                self.progress.stop_reason = "session_budget"
+                reason = "Session cost is incomplete" if session.incomplete else "Session cost limit reached"
+                self._stop(f"{reason} ({session.summary}). Review the session budget in /config.")
+                return None
+            remaining = session.limit - session.spent
+            budget = remaining if budget is None else min(budget, remaining)
+        if budget is not None or hasattr(self.provider, "reset_budget"):
+            self.provider.reset_budget(budget)
         timeout = getattr(self.config, "timeout", None)
         self._steering = deque()
         try:
@@ -356,6 +382,8 @@ class Agent:
             raise
         finally:
             self._steering = None
+            if cost := self._cost_status():
+                self._session_costs[self._session_id] = self.session_cost(cost)
             if isinstance(self.provider, LiteLLMProvider):
                 self.provider.clear_continuation()
 

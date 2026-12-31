@@ -141,9 +141,11 @@ async def amain(
     max_cost: float | None = None,
     max_output_tokens: int | None = None,
     effort: str = DEFAULT,
+    max_session_cost: float | None = None,
 ) -> int:
     config = Config(
         model=model, api_base=api_base, working_dir=workdir, web_enabled=web, context_window=context_window,
+        max_session_cost=max_session_cost,
         max_steps=max_steps, max_tool_calls=max_tool_calls, timeout=timeout, max_cost=max_cost, max_output_tokens=max_output_tokens,
     )
     session_dir = workdir / ".sadhan" / "sessions"
@@ -240,13 +242,14 @@ def main() -> int:
     parser.add_argument("--max-tool-calls", type=int, help="maximum tool calls per prompt")
     parser.add_argument("--timeout", type=float, help="wall-clock seconds per agent run")
     parser.add_argument("--max-cost", type=float, help="stop further model requests at this USD cost per prompt")
+    parser.add_argument("--max-session-cost", type=float, help="USD limit per conversation during this process")
     parser.add_argument("--no-web", action="store_true", help="disable web_search and web_fetch")
     parser.add_argument("--no-files", action="store_true", help="disable read_file, edit_file and write_file")
     parser.add_argument("--allow-project-plugins", action="store_true", help="load trusted Python plugins from this project's .sadhan/plugins/")
 
     args = parser.parse_args()
 
-    for name in ("max_steps", "max_tool_calls", "timeout", "max_cost", "context_window", "max_output_tokens"):
+    for name in ("max_steps", "max_tool_calls", "timeout", "max_cost", "max_session_cost", "context_window", "max_output_tokens"):
         value = getattr(args, name)
         if value is not None and (value <= 0 or (isinstance(value, float) and not math.isfinite(value))):
             parser.error(f"--{name.replace('_', '-')} must be a positive finite number")
@@ -273,6 +276,7 @@ def main() -> int:
                 max_tool_calls=args.max_tool_calls,
                 timeout=args.timeout,
                 max_cost=args.max_cost,
+                max_session_cost=args.max_session_cost,
                 max_output_tokens=args.max_output_tokens,
                 effort=args.effort,
             )

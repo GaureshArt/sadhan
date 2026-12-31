@@ -241,7 +241,7 @@ class LiteLLMProvider(Provider):
         return CostReported(spent=self.spent, limit=self.max_cost, estimated=self._estimated, incomplete=self._incomplete)
 
     def check_budget(self) -> None:
-        if self.max_cost is not None and self.spent >= self.max_cost:
+        if self.max_cost is not None and (self.spent >= self.max_cost or math.isclose(self.spent, self.max_cost, rel_tol=1e-12)):
             raise CostLimitError(f"Cost limit reached (${self.spent:.6f} spent, ${self.max_cost:g} limit).")
 
     def _charge(self, response, chunks) -> None:
@@ -263,7 +263,7 @@ class LiteLLMProvider(Provider):
         except Exception:
             self._incomplete = True
             if self.max_cost is not None:
-                raise CostLimitError("Cannot determine request cost. Stopping because --max-cost is set.") from None
+                raise CostLimitError("Cannot determine request cost. Stopping because a spending limit is set.") from None
             return
         self._estimated |= estimated
         self.spent += cost

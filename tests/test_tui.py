@@ -207,18 +207,17 @@ def test_terminal_requests_normal_printable_input_and_keeps_shortcuts(tmp_path, 
 
 
 def test_config_validates_before_applying_and_can_clear_overrides(tmp_path):
-    from types import SimpleNamespace
-
     from textual.widgets import Input
 
+    from sadhan.agent import Agent
     from sadhan.config import Config
     from sadhan.config_picker import ConfigPicker
     from sadhan.provider import LiteLLMProvider
 
     app = TerminalUI(tmp_path, "test/model")
     app.history = []
-    app.agent = SimpleNamespace(config=Config(model="test/model"))
     app.provider = LiteLLMProvider("test/model")
+    app.agent = Agent(config=Config(model="test/model"), provider=app.provider, tools={}, hooks=[])
 
     async def check():
         async with app.run_test(size=(80, 24)) as pilot:
@@ -231,9 +230,14 @@ def test_config_validates_before_applying_and_can_clear_overrides(tmp_path):
             assert app.provider.max_output_tokens is None
             app.screen.query_one("#temperature", Input).value = "0"
             app.screen.query_one("#max_cost", Input).value = "0.05"
+            app.screen.query_one("#max_session_cost", Input).value = "nan"
+            await pilot.press("enter")
+            assert app.agent.config.max_cost is None
+            app.screen.query_one("#max_session_cost", Input).value = "0.25"
             await pilot.press("enter")
             await pilot.pause()
             assert app.agent.config.max_cost == 0.05
+            assert app.agent.config.max_session_cost == 0.25
             assert app.agent.config.temperature == app.provider.temperature == 0
             assert app.agent.config.max_output_tokens == app.provider.max_output_tokens == 4096
             await pilot.press(*"/config", "enter")

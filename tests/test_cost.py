@@ -110,3 +110,44 @@ def test_openrouter_effort_respects_output_cap(monkeypatch, effort):
         assert "extra_body" not in kwargs
     else:
         assert kwargs["extra_body"] == {"reasoning": {"effort": effort}}
+
+
+def test_session_budget_follows_conversation_and_tighter_limit(monkeypatch):
+    async def stream():
+        yield NS(choices=[])
+
+    completion = AsyncMock(side_effect=lambda **kwargs: stream())
+    monkeypatch.setattr("sadhan.provider.acompletion", completion)
+    monkeypatch.setattr("sadhan.provider.stream_chunk_builder", Mock(side_effect=[response(0.04), response(0.01), response(0.02)]))
+    provider = LiteLLMProvider("test")
+    agent = Agent(provider=provider, config=Config(max_cost=0.04, max_session_cost=0.05), tools=ToolRegistry(), hooks=[])
+    agent.recorder = NS(name="first")
+    assert asyncio.run(agent.run("first")).text == "done"
+    assert provider.max_cost == 0.04
+    provider.model = "other"
+    assert asyncio.run(agent.run("second")).text == "done"
+    assert provider.max_cost == pytest.approx(0.01)
+    agent.recorder.name = "second"
+    assert asyncio.run(agent.run("third")).text == "done"
+    assert agent.session_cost().spent == 0.02
+    agent.recorder.name = "first"
+    before = len(agent.state.messages)
+    assert asyncio.run(agent.run("blocked")) is None
+    assert len(agent.state.messages) == before
+    assert agent.progress.stop_reason == "session_budget"
+    assert completion.await_count == 3
+
+
+def test_unknown_session_cost_blocks_later_prompts(monkeypatch):
+    async def stream():
+        yield NS(choices=[])
+
+    completion = AsyncMock(return_value=stream())
+    monkeypatch.setattr("sadhan.provider.acompletion", completion)
+    monkeypatch.setattr("sadhan.provider.stream_chunk_builder", Mock(return_value=response()))
+    monkeypatch.setattr("sadhan.provider.litellm.completion_cost", Mock(side_effect=ValueError))
+    agent = Agent(provider=LiteLLMProvider("test"), config=Config(max_session_cost=1), tools=ToolRegistry(), hooks=[])
+    assert asyncio.run(agent.run("unknown")) is None
+    assert agent.session_cost().incomplete
+    assert asyncio.run(agent.run("blocked")) is None
+    assert completion.await_count == 1

@@ -18,11 +18,13 @@ class ConfigPicker(ModalScreen[Config | None]):
         "max_tool_calls": ("Tool calls per run", "Unlimited"),
         "timeout": ("Run timeout (seconds)", "Unlimited"),
         "max_cost": ("Run budget (USD)", "Unlimited"),
+        "max_session_cost": ("Session budget (USD)", "Unlimited"),
     }
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, session_summary: str):
         super().__init__()
         self.config = config
+        self.session_summary = session_summary
 
     def compose(self) -> ComposeResult:
         yield Static("Configuration", classes="heading")
@@ -31,11 +33,13 @@ class ConfigPicker(ModalScreen[Config | None]):
                 if key == "max_output_tokens":
                     yield Static(self.config.model or "Model", markup=False, classes="section")
                 if key == "max_steps":
-                    yield Static("Run limits", classes="section")
+                    yield Static("Run limits and spending", classes="section")
                 value = getattr(self.config, key)
                 with Horizontal():
                     yield Static(label)
                     yield Input("" if value is None else str(value), placeholder=hint, id=key, compact=True)
+            yield Static(f"Session {self.session_summary} since launch", classes="hint")
+            yield Static("Budgets stop the next request. A single request can exceed the limit.", classes="hint")
             yield Static("Clear a field to restore its default. Changes apply from the next prompt.", classes="hint")
             yield Button("Apply", variant="primary", compact=True)
         yield Static("", id="config-error", classes="failed")

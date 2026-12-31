@@ -62,7 +62,7 @@ SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 BUILTIN_COMMANDS = {
     "models": "Choose a model and reasoning effort",
-    "config": "Set output tokens, temperature and run limits",
+    "config": "Set tokens, temperature, run limits and session budget",
     "sessions": "Open or rename a saved session",
     "resume": "Choose a saved session in this project",
     "continue": "Open the most recently active session",
@@ -756,6 +756,8 @@ class TerminalUI(App):
                 self.notice("No project skills installed.")
         elif isinstance(event, CostReported):
             self.cost = f"   ·   {event.summary}"
+            if self.agent.config.max_session_cost is not None:
+                self.cost += f"   ·   session {self.agent.session_cost(event).summary}"
             self.footer_info.update(plain(self.model + self.cost + self.context))
         elif isinstance(event, GaugeReported) and event.context_window:
             self.context = f"   ·   ~{event.context_tokens:,} / {event.context_window:,} tokens ({event.context_tokens / event.context_window:.0%})"
@@ -993,7 +995,7 @@ class TerminalUI(App):
     async def execute(self, query, images=()):
         if query.strip() == "/config":
             self.busy = False
-            self.push_screen(ConfigPicker(self.agent.config), self.apply_config)
+            self.push_screen(ConfigPicker(self.agent.config, self.agent.session_cost().summary), self.apply_config)
             return
         if query == "/exit":
             self.exit()
