@@ -193,6 +193,7 @@ async def amain(
         notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages)")
     provider = LiteLLMProvider(config.model, config.api_base)
     provider.effort = effort
+    provider.token_defaults = (config.context_window, config.max_output_tokens)
     provider.max_output_tokens = config.max_output_tokens
     if model.startswith(("ollama/", "ollama_chat/")):
         await asyncio.to_thread(vision_supported, model, provider.api_base)

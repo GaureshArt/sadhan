@@ -34,7 +34,7 @@ def test_welcome_picker_and_tool_transcript(tmp_path):
             await pilot.press("/")
             await pilot.pause()
             assert app.command_list.display
-            assert app.command_matches == ["models", "sessions", "resume", "continue", "skills", "exit", "review"]
+            assert app.command_matches == ["models", "config", "sessions", "resume", "continue", "skills", "exit", "review"]
             await pilot.press("s", "k", "i", "l", "l", "s", "enter")
             await pilot.pause()
             assert isinstance(app.screen, SkillPicker)
@@ -202,5 +202,50 @@ def test_terminal_requests_normal_printable_input_and_keeps_shortcuts(tmp_path, 
                     app.post_message(event)
                 await pilot.pause()
                 assert app.input_box.value == expected
+
+    asyncio.run(check())
+
+
+def test_config_validates_before_applying_and_can_clear_overrides(tmp_path):
+    from types import SimpleNamespace
+
+    from textual.widgets import Input
+
+    from sadhan.config import Config
+    from sadhan.config_picker import ConfigPicker
+    from sadhan.provider import LiteLLMProvider
+
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = []
+    app.agent = SimpleNamespace(config=Config(model="test/model"))
+    app.provider = LiteLLMProvider("test/model")
+
+    async def check():
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press(*"/config", "enter")
+            await pilot.pause()
+            assert isinstance(app.screen, ConfigPicker)
+            assert app.focused.id == "max_output_tokens"
+            await pilot.press(*"4096", "tab", "3", "enter")
+            assert isinstance(app.screen, ConfigPicker)
+            assert app.provider.max_output_tokens is None
+            app.screen.query_one("#temperature", Input).value = "0"
+            app.screen.query_one("#max_cost", Input).value = "0.05"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.agent.config.max_cost == 0.05
+            assert app.agent.config.temperature == app.provider.temperature == 0
+            assert app.agent.config.max_output_tokens == app.provider.max_output_tokens == 4096
+            await pilot.press(*"/config", "enter")
+            await pilot.pause()
+            app.screen.query_one("#temperature", Input).value = ""
+            await pilot.press("escape")
+            assert app.provider.temperature == 0
+            await pilot.press(*"/config", "enter")
+            await pilot.pause()
+            app.screen.query_one("#temperature", Input).value = ""
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.provider.temperature is None
 
     asyncio.run(check())

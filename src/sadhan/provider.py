@@ -108,6 +108,7 @@ class Provider:
 class LiteLLMProvider(Provider):
     def __init__(self, model: str, api_base: str | None = None) -> None:
         self.reset_budget(None)
+        self.temperature: float | None = None
         self.max_output_tokens: int | None = None
         self.token_defaults: tuple[int | None, int | None] | None = None
         self.model: str = model
@@ -287,6 +288,8 @@ class LiteLLMProvider(Provider):
         kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True, "max_retries": 0}
         if self.max_output_tokens is not None:
             kwargs["max_tokens"] = self.max_output_tokens
+        if self.temperature is not None:
+            kwargs["temperature"] = self.temperature
         kwargs["stream_options"] = {"include_usage": True}
         chunks = []
         if self.api_key:

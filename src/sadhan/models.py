@@ -168,10 +168,12 @@ async def models_command(agent, request):
     if len(parts) not in (1, 2, 4) or name not in models or effort not in models[name]:
         raise ValueError("Use /models to choose a listed model and effort.")
     settings = {}
+    if name != provider.model:
+        settings["temperature"] = None
     if len(parts) == 4:
-        settings = {"context_window": token_setting(parts[2]), "max_output_tokens": token_setting(parts[3])}
+        settings.update(context_window=token_setting(parts[2]), max_output_tokens=token_setting(parts[3]))
     elif name != provider.model:
-        settings = {"context_window": provider.token_defaults[0], "max_output_tokens": provider.token_defaults[1]}
+        settings.update(context_window=provider.token_defaults[0], max_output_tokens=provider.token_defaults[1])
     route = model_provider(name)
     base = provider.initial_base
     if base and route != model_provider(provider.initial_model):
@@ -192,5 +194,6 @@ async def models_command(agent, request):
     provider.api_base = base
     provider.model = name
     provider.effort = effort
+    provider.temperature = config.temperature
     provider.max_output_tokens = config.max_output_tokens
     agent.bus.emit(ModelChanged(model=name, effort=effort))

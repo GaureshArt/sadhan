@@ -68,7 +68,7 @@ def provider_failure(exc, backoff=1):
         }
         hint = hints.get(source) if isinstance(source, str) else None
         if token_limit:
-            hint = "The requested token allowance exceeds the available budget. Lower max_tokens."
+            hint = "Token allowance exceeds the budget. Lower max_tokens via /config or --max-output-tokens."
         elif source == "openrouter_in_flight_budget" and delay:
             return "Provider budget error (HTTP 402). OpenRouter has pending charges.", delay
         return "Provider budget error (HTTP 402). " + (hint or "Check account credits and API key limits."), 0
@@ -82,7 +82,7 @@ def provider_failure(exc, backoff=1):
     if isinstance(exc, (APIConnectionError, Timeout, ConnectionError, TimeoutError)) or status in (408, 429) or server_error:
         return f"Temporary provider failure ({status or type(exc).__name__}).", backoff
     if isinstance(status, int) and 400 <= status < 500:
-        return f"Provider rejected the request (HTTP {status}). Check the selected model and request settings.", 0
+        return f"Provider rejected the request (HTTP {status}). Check /models and /config for output token and temperature settings.", 0
     return str(exc) or type(exc).__name__, 0
 
 

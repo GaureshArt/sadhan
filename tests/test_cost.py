@@ -95,11 +95,16 @@ def test_openrouter_effort_respects_output_cap(monkeypatch, effort):
     monkeypatch.setattr("sadhan.provider.stream_chunk_builder", Mock(return_value=response(0)))
     provider = LiteLLMProvider("openrouter/test")
     provider.effort = effort
+    provider.temperature = 0 if effort == "default" else None
     provider.max_output_tokens = 4096
     agent = Agent(provider=provider, config=Config(max_output_tokens=4096), tools=ToolRegistry(), hooks=[])
     assert asyncio.run(agent.run("hello")).text == "done"
     kwargs = completion.await_args.kwargs
     assert kwargs["max_tokens"] == 4096
+    if effort == "default":
+        assert kwargs["temperature"] == 0
+    else:
+        assert "temperature" not in kwargs
     assert "output cap 4096" in kwargs["messages"][-1]["content"]
     if effort == "default":
         assert "extra_body" not in kwargs

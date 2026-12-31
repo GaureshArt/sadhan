@@ -63,6 +63,7 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 
 | Command | What you can do |
 | --- | --- |
+| `/config` | Set output tokens, temperature, step and tool limits, timeout and run budget in the TUI. |
 | `/models` | Choose a model, reasoning effort, token limits and credentials. |
 | `/sessions` | Filter sessions in this project by title or ID. Enter opens a session. F2 renames it. |
 | `/continue` | Open the session with the most recently updated transcript in this project. |
@@ -138,6 +139,8 @@ If authentication fails, reopen `/models` and choose another key. The next model
 | --- | --- | --- |
 | `--context-window` | Capacity used to decide when to summarize older conversation turns | Detect from model metadata |
 | `--max-output-tokens` | Maximum tokens the model can generate in a single response | Provider default |
+
+Open `/config` to change settings for the next prompt. For models that require an explicit output limit, try **4096** within the model’s allowance. Leave temperature blank for provider defaults, especially on reasoning models. Press **Enter** to apply or **Esc** to cancel. Model switches clear temperature. Run limits stay in effect until changed or Sadhan exits.
 
 Use **F2** to override these settings for a model. Leave a field blank for automatic behavior. Switching models restores the startup defaults unless you provide new values. In plain mode, `/models openrouter/z-ai/glm-5.3-flash default auto 16384` keeps automatic context detection and requests up to 16,384 output tokens. Use `auto auto` to clear both overrides.
 

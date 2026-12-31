@@ -18,6 +18,7 @@ from textual.widgets import Collapsible, Link, OptionList, Static, TextArea
 
 from .agent import STEERING_SKIP
 from .clipboard import load_clipboard_images, read_clipboard, write_clipboard
+from .config_picker import ConfigPicker
 from .event import (
     ContextCompacted,
     CostReported,
@@ -61,6 +62,7 @@ SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 BUILTIN_COMMANDS = {
     "models": "Choose a model and reasoning effort",
+    "config": "Set output tokens, temperature and run limits",
     "sessions": "Open or rename a saved session",
     "resume": "Choose a saved session in this project",
     "continue": "Open the most recently active session",
@@ -382,6 +384,7 @@ class TerminalUI(App):
         self.reasoning_text = ""
 
     async def interact(self, agent, run_prompt):
+        self.agent = agent
         self.provider = agent.provider
         agent.provider.choose_key = self.choose_key
         self.session_keys = {}
@@ -766,6 +769,15 @@ class TerminalUI(App):
         if selection:
             self.run_selection("/models " + " ".join(selection))
 
+    def apply_config(self, config):
+        if config is not None:
+            self.agent.config = config
+            self.provider.max_output_tokens = config.max_output_tokens
+            self.provider.temperature = config.temperature
+            self.cost = ""
+            self.notice("Configuration updated for the next prompt.")
+        self.input_box.focus()
+
     def run_selection(self, command):
         if command:
             self.busy = True
@@ -979,6 +991,10 @@ class TerminalUI(App):
 
     @work
     async def execute(self, query, images=()):
+        if query.strip() == "/config":
+            self.busy = False
+            self.push_screen(ConfigPicker(self.agent.config), self.apply_config)
+            return
         if query == "/exit":
             self.exit()
             return
