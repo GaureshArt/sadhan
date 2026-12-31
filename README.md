@@ -92,7 +92,9 @@ In plain mode, use `/models MODEL [EFFORT]`, `/sessions open ID`, or `/sessions 
 
 ## Models and keys
 
-Sadhan uses LiteLLM. The default route is `openrouter/deepseek/deepseek-v4.1-flash-1017`. For OpenRouter, you can set `OPENROUTER_API_KEY` in the launching shell or select a key interactively in `/models`.
+Sadhan uses LiteLLM. The initial route is `openrouter/deepseek/deepseek-v4.1-flash-1017`. For OpenRouter, you can set `OPENROUTER_API_KEY` in the launching shell or select a key interactively in `/models`.
+
+After you confirm a selection in `/models`, Sadhan remembers the model and reasoning effort in `~/.sadhan/config.json` across projects and restarts. This file contains no credentials or API bases. Pass `--api-base` again if you use a custom endpoint. Use `--model` or `--effort` to override the selection for one launch. A different model starts with default effort unless you specify one.
 
 ### Find a model
 

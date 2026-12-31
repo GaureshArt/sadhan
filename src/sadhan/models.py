@@ -197,3 +197,4 @@ async def models_command(agent, request):
     provider.temperature = config.temperature
     provider.max_output_tokens = config.max_output_tokens
     agent.bus.emit(ModelChanged(model=name, effort=effort))
+    return True

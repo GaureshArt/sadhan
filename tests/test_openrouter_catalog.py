@@ -68,3 +68,42 @@ def test_picker_prioritizes_popular_and_exact_routes(tmp_path):
             assert picker.selected() == GLM
 
     asyncio.run(check())
+
+
+def test_last_selection_survives_restart_and_temporary_overrides(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from sadhan import __main__ as cli
+    from sadhan.preferences import Preferences
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(cli, "Compactor", lambda *_: None)
+    monkeypatch.setattr(models, "Compactor", lambda *_: None)
+    Preferences.save(Config(model=GLM, max_output_tokens=8192, max_cost=0.1))
+    provider = LiteLLMProvider("openrouter/other")
+    provider.preferences = Preferences.load()
+    provider.catalog = ({GLM: ["default", "high"], "openrouter/other": ["default"]}, "offline")
+    agent = SimpleNamespace(provider=provider, config=Config(model=provider.model), bus=EventBus())
+    assert asyncio.run(cli.run_prompt(agent, f"/models {GLM} high")) == 0
+    provider.choose_key = AsyncMock(return_value=None)
+    assert asyncio.run(cli.run_prompt(agent, "/models openrouter/other")) == 0
+    assert asyncio.run(cli.run_prompt(agent, f"/models {GLM} invalid")) == 1
+    assert Preferences.load().limits.max_cost == 0.1
+    Preferences.save(agent.config)
+
+    launches = []
+
+    async def inspect(agent, prompt):
+        launches.append((agent.provider.model, agent.provider.effort, agent.provider.max_output_tokens))
+        return 0
+
+    monkeypatch.setattr(cli, "run_prompt", inspect)
+    for flags in ([], ["--effort", "default"], ["--model", "openrouter/other"], []):
+        monkeypatch.setattr("sys.argv", ["sadhan", "--cwd", str(tmp_path), "--no-web", *flags, "inspect"])
+        assert cli.main() == 0
+    assert launches == [
+        (GLM, "high", 8192),
+        (GLM, "default", 8192),
+        ("openrouter/other", "default", None),
+        (GLM, "high", 8192),
+    ]

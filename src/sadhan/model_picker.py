@@ -80,7 +80,9 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
     def __init__(self, catalog: ModelsListed):
         super().__init__()
         self.catalog = catalog
-        self.efforts = {catalog.active: catalog.effort}
+        self.efforts = {}
+        if catalog.effort in catalog.models.get(catalog.active, ()):
+            self.efforts[catalog.active] = catalog.effort
         self.settings = {}
         self.defaults = tuple(str(value or "auto") for value in catalog.defaults)
         if catalog.defaults[1] is None:

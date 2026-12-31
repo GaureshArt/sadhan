@@ -65,7 +65,12 @@ async def run_prompt(agent: Agent, query: str, *, images=()) -> int:
                 await sessions_command(agent, request, resume=name == "resume")
                 return 0
             if name == "models":
-                await models_command(agent, request)
+                if await models_command(agent, request):
+                    provider = agent.provider
+                    try:
+                        provider.preferences = Preferences.save_selection(provider.model, provider.effort)
+                    except (OSError, ValueError):
+                        raise ValueError("Model switched for this session only. Could not save ~/.sadhan/config.json.") from None
                 return 0
             if name == "skills":
                 if request:
@@ -125,7 +130,7 @@ async def repl(agent) -> None:
 
 
 async def amain(
-    model: str,
+    model: str | None,
     api_base: str | None,
     workdir: Path,
     resume,
@@ -141,13 +146,16 @@ async def amain(
     timeout: float | None = None,
     max_cost: float | None = None,
     max_output_tokens: int | None = None,
-    effort: str = DEFAULT,
+    effort: str | None = None,
     max_session_cost: float | None = None,
 ) -> int:
     try:
         preferences = Preferences.load()
     except (OSError, ValueError):
         raise SystemExit("Sadhan: Cannot read ~/.sadhan/config.json. Check its format and permissions.") from None
+    model = model or preferences.last_model or MODEL
+    if effort is None:
+        effort = preferences.last_effort if model == preferences.last_model and preferences.last_effort in LEVELS else DEFAULT
     limits = preferences.limits.model_dump()
     overrides = dict(max_steps=max_steps, max_tool_calls=max_tool_calls, timeout=timeout, max_cost=max_cost, max_session_cost=max_session_cost)
     limits.update({key: value for key, value in overrides.items() if value is not None})
@@ -162,7 +170,7 @@ async def amain(
     if prompt is None and not plain and sys.stdin.isatty() and sys.stdout.isatty() and os.environ.get("TERM") != "dumb":
         from .tui import TerminalUI
 
-        tui = TerminalUI(workdir, model)
+        tui = TerminalUI(workdir, model if effort == DEFAULT else f"{model} · {effort}")
     bus.subscribe((tui or CliRenderer()).handle)
     host = PluginHost(config=config, bus=bus)
     BashTool.register(host)
@@ -239,7 +247,7 @@ async def amain(
 def main() -> int:
     parser = argparse.ArgumentParser(prog="sadhan")
     parser.add_argument("prompt", nargs="?", help="run a single quoted prompt and exit")
-    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--model", help="override the last model selected in /models")
     parser.add_argument("--api-base")
     parser.add_argument("--cwd", type=Path, default=Path.cwd())
     parser.add_argument("--plain", action="store_true", help="use the plain interactive prompt")
@@ -247,7 +255,7 @@ def main() -> int:
     group.add_argument("--resume")
     group.add_argument("--continue", action="store_true", dest="cont")
     parser.add_argument("--context-window", type=int, help="override the context size used for compaction")
-    parser.add_argument("--effort", choices=(DEFAULT, *LEVELS), default=DEFAULT, help="reasoning effort for models supporting it")
+    parser.add_argument("--effort", choices=(DEFAULT, *LEVELS), help="reasoning effort for models supporting it")
     parser.add_argument("--max-output-tokens", type=int, help="maximum generated tokens per model request")
     parser.add_argument("--max-steps", "--max-iterations", type=int, help="iterations per prompt including retries (default: 100)")
     parser.add_argument("--max-tool-calls", type=int, help="maximum tool calls per prompt")

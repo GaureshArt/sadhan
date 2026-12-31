@@ -7,6 +7,8 @@ from .config import Config, ModelSettings, RunLimits
 
 
 class Preferences(BaseModel, extra="forbid"):
+    last_model: str | None = None
+    last_effort: str = "default"
     limits: RunLimits = Field(default_factory=RunLimits)
     models: dict[str, ModelSettings] = Field(default_factory=dict)
 
@@ -33,10 +35,21 @@ class Preferences(BaseModel, extra="forbid"):
         prefs.limits = RunLimits.model_validate(config, from_attributes=True)
         if config.model:
             prefs.models[config.model] = ModelSettings.model_validate(config, from_attributes=True)
-        path = cls.path()
+        prefs._write()
+        return prefs
+
+    @classmethod
+    def save_selection(cls, model: str, effort: str):
+        prefs = cls.load()
+        prefs.last_model = model
+        prefs.last_effort = effort
+        prefs._write()
+        return prefs
+
+    def _write(self):
+        path = self.path()
         path.parent.mkdir(mode=0o700, exist_ok=True)
         with NamedTemporaryFile(dir=path.parent, delete_on_close=False) as temp:
-            temp.write(prefs.model_dump_json(indent=2).encode())
+            temp.write(self.model_dump_json(indent=2).encode())
             temp.close()
             Path(temp.name).replace(path)
-        return prefs
