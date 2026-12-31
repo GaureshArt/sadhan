@@ -95,7 +95,8 @@ In the TUI, use `/diff` after a task to see what changed. Open `/undo` to review
 
 These commands are available at the idle TUI prompt. Built-in command names are reserved for Sadhan. Use a different name for conflicting project skills.
 
-- **`/init`** inspects common directories, manifests and lockfiles locally. It runs no project scripts and never replaces an existing `AGENTS.md`. Review the draft before confirming. Mention `@AGENTS.md` in a prompt to include the instructions.
+- **`/init`** inspects common directories, manifests and lockfiles locally. It runs no project scripts and never replaces an existing `AGENTS.md`. Review the draft before confirming.
+- **Project instructions** load automatically from `AGENTS.md` in the working directory (`--cwd`) at the start of each run, including after `/resume`. Changes apply on your next prompt. Sadhan checks file read hooks and sends the guidance to the selected model without adding it to saved history. Keep secrets out of this file. Use a regular UTF-8 file up to 16 KiB. Sadhan skips symlinks, hard-linked files and parent or nested directories.
 - **`/compact`** asks for confirmation before a potentially billable summary request. Run and session limits apply. Short conversations, failed summaries and summaries that would increase context leave the original messages in place. Compaction affects active context only. Resuming reloads the saved transcript.
 - **`/stats`** includes reported model usage for retries and summaries. Cache and reasoning counts show how many responses supplied those details. Older sessions can have partial statistics. Run time measures agent turns, while model response time includes separate manual summaries.
 - **`/export`** creates a private text-only Markdown file with a unique name. It includes the conversation even after `/clear` or `/compact`. Tool output, embedded images and automatically expanded file excerpts are omitted. Prompts and replies may still contain sensitive information. Review the file before sharing.
@@ -253,7 +254,7 @@ Open `/models` and search for **TinyFish** or press **Ctrl+T**. You can also ent
 
 For automatic setup, set `TINYFISH_API_KEY` in your shell before launching Sadhan. Without a key, web tools stay disabled silently. The model can then use `web_search` to find results and `web_fetch` to read a public page as Markdown. Try **“Find the official documentation for the failing API and compare it with our usage.”**
 
-Use `--no-web` to omit both tools. Use `--no-files` to omit the built-in file tools and project file mentions. Bash remains available in both cases.
+Use `--no-web` to omit both tools. Use `--no-files` to disable the built-in file tools, project file mentions and automatic `AGENTS.md` loading. Bash remains available in both cases.
 
 ## Limit a run
 

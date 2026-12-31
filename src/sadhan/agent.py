@@ -21,7 +21,7 @@ from .event import (
     ToolStarted,
 )
 from .images import MAX_IMAGES, ImageBlock
-from .mentions import file_context, filter_images, image_paths
+from .mentions import file_context, filter_images, image_paths, project_context
 from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Message, TextBlock, ToolResultBlock
 from .progress import RunProgress
 from .provider import LiteLLMProvider
@@ -102,6 +102,7 @@ class Agent:
         self.compactor = compactor
         self._session_costs: dict[str, CostReported] = {}
         self._steering: deque[Message] | None = None
+        self._project: Message | None = None
 
     def steer(self, query: str, *, images: tuple[ImageBlock, ...] = ()) -> bool:
         """Queue input synchronously on the running agent's event loop."""
@@ -143,7 +144,9 @@ class Agent:
                 prepared.append(Message.user(pending.text + context, tuple(images)))
             if self.compactor:
                 messages = self.state.messages
-                fresh = await self.compactor.maybe_compact([*messages, *prepared] if prepared else messages, self.tools.schemas())
+                fresh = await self.compactor.maybe_compact(
+                    [*messages, *prepared] if prepared else messages, self.tools.schemas(), project=self._project
+                )
                 if fresh is not None:
                     # Compaction preserves the suffix from the last assistant onward.
                     self.state.messages = fresh[: -len(prepared)] if prepared else fresh
@@ -202,6 +205,8 @@ class Agent:
         )
         recover = self.progress.truncations >= 2 and (self._correction or "").startswith(TRUNCATED_RESPONSE)
         messages = request_messages(self.state.messages, recover=recover)
+        if self._project:
+            messages.insert(0, self._project)
         messages.append(Message.user(reminder))
         partial_text = []
 
@@ -407,6 +412,7 @@ class Agent:
             self._commit(Message.user(user_query, images), original_prompt)
             async with asyncio.timeout(timeout) as timer:
                 self._deadline = timer.when()
+                self._project = await project_context(self, original_prompt)
                 return await self._run_steps()
         except TimeoutError:
             self.progress.stop_reason = "timeout"
@@ -417,6 +423,7 @@ class Agent:
             raise
         finally:
             self._steering = None
+            self._project = None
             if cost := self._cost_status():
                 self._session_costs[self._session_id] = self.session_cost(cost)
             if isinstance(self.provider, LiteLLMProvider):

@@ -14,7 +14,7 @@ def draft_instructions(root: Path) -> str:
         with os.scandir(directory) as entries:
             for entry in entries:
                 if entry.name == name:
-                    raise ValueError("AGENTS.md already exists. Review it with @AGENTS.md.")
+                    raise ValueError("AGENTS.md already exists. No changes made.")
                 if entry.is_dir(follow_symlinks=False):
                     folders.add(entry.name)
                 elif entry.is_file(follow_symlinks=False):

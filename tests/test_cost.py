@@ -76,7 +76,7 @@ def test_cost_across_correction_and_new_run(monkeypatch, limit):
 def test_compaction_charges_are_visible_before_chat():
     provider = LiteLLMProvider("test")
 
-    async def compact(messages, tools):
+    async def compact(messages, tools, *, project=None):
         provider._charge(response(0.025), [])
 
     provider.chat = AsyncMock(return_value=NS(message=provider._from_response(response()), usage=None))

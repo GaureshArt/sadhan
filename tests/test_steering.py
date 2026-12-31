@@ -1,11 +1,12 @@
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from textual.widgets import Collapsible
 
 from sadhan.__main__ import run_prompt
 from sadhan.agent import MAX_PENDING, MAX_PENDING_CHARS, Agent
+from sadhan.compaction import Compactor
 from sadhan.config import Config
 from sadhan.event import MessageCommitted, RunFinished, ToolStarted
 from sadhan.messages import Message, TextBlock, ToolUseBlock
@@ -33,6 +34,66 @@ def make_agent(root, chat, **limits):
     provider = LiteLLMProvider("test")
     provider.chat = AsyncMock(side_effect=chat)
     return Agent(provider=provider, config=Config(working_dir=root, **limits), tools=tools, hooks=[])
+
+
+def test_project_guidance_is_transient_and_refreshes_between_runs(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    path.write_text("Use local conventions.")
+    agent = make_agent(tmp_path, [reply(WRITE), DONE, DONE, DONE], context_window=8192)
+    agent.compactor = Compactor(agent.provider, agent.config, agent.bus)
+    agent.provider.estimate_tokens = Mock(return_value=100)
+    hook = AsyncMock(return_value=None)
+    agent.hooks.append(hook)
+    assert asyncio.run(run_prompt(agent, "start")) == 0
+    assert [call.args[0].name for call in hook.await_args_list] == ["read_file", "write_file"]
+    for call in agent.provider.chat.await_args_list:
+        messages = call.kwargs["messages"]
+        assert messages[0].role == "user" and "Use local conventions." in messages[0].text
+        assert messages[1].text == "start" and call.kwargs["system_prompt"] == agent.config.system_prompt
+        assert messages[0] not in agent.state.messages
+    assert agent.provider.estimate_tokens.call_args.args[0][0] == messages[0]
+    path.write_text("Revised instructions.")
+    assert asyncio.run(run_prompt(agent, "again")) == 0
+    assert "Revised instructions." in agent.provider.chat.await_args.kwargs["messages"][0].text
+    path.unlink()
+    assert asyncio.run(run_prompt(agent, "continue")) == 0
+    assert agent.provider.chat.await_args.kwargs["messages"][0].text == "start"
+
+
+def test_project_guidance_respects_permissions_and_explicit_mentions(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("Project rule")
+    agent = make_agent(tmp_path, [DONE, DONE, DONE])
+    hook = AsyncMock(return_value="denied")
+    agent.hooks.append(hook)
+    assert asyncio.run(run_prompt(agent, "first")) == 0
+    assert agent.provider.chat.await_args.kwargs["messages"][0].text == "first"
+    reader = agent.tools.remove("read_file")
+    hook.return_value = None
+    assert asyncio.run(run_prompt(agent, "second")) == 0
+    assert agent.provider.chat.await_args.kwargs["messages"][0].text == "first"
+    hook.assert_awaited_once()
+    agent.tools.add(reader)
+    assert asyncio.run(run_prompt(agent, "Review @AGENTS.md")) == 0
+    assert hook.await_count == 2
+    assert sum(m.text.count("Project rule") for m in agent.provider.chat.await_args.kwargs["messages"]) == 1
+
+
+@pytest.mark.parametrize("kind", ["symlink", "hardlink", "binary", "oversized", "invalid", "empty", "outside"])
+def test_project_guidance_skips_unsafe_or_missing_files(tmp_path, kind):
+    root = tmp_path / "project"
+    root.mkdir()
+    outside = tmp_path / "AGENTS.md"
+    outside.write_text("outside")
+    path = root / "AGENTS.md"
+    if kind == "symlink":
+        path.symlink_to(outside)
+    elif kind == "hardlink":
+        path.hardlink_to(outside)
+    elif kind != "outside":
+        path.write_bytes({"binary": b"a\0b", "oversized": b"x" * 16385, "invalid": b"\xff", "empty": b"  "}[kind])
+    agent = make_agent(root, [DONE])
+    assert asyncio.run(run_prompt(agent, "start")) == 0
+    assert agent.provider.chat.await_args.kwargs["messages"][0].text == "start"
 
 
 async def terminal(agent):
@@ -191,7 +252,7 @@ def test_blocked_mention_stops_before_sending_any_of_the_pending_batch(tmp_path)
 
 
 def test_new_input_during_compaction_keeps_both_messages(tmp_path):
-    async def compact(messages, tools):
+    async def compact(messages, tools, *, project=None):
         if len(messages) == 3:
             agent.steer("second")
             return [Message.user("summary"), *messages[1:]]

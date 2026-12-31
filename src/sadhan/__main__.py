@@ -286,7 +286,7 @@ def main() -> int:
     parser.add_argument("--max-cost", type=float, help="stop further model requests at this USD cost per prompt")
     parser.add_argument("--max-session-cost", type=float, help="USD limit per conversation including saved charges")
     parser.add_argument("--no-web", action="store_true", help="disable web_search and web_fetch")
-    parser.add_argument("--no-files", action="store_true", help="disable read_file, edit_file and write_file")
+    parser.add_argument("--no-files", action="store_true", help="disable file tools, file mentions and automatic AGENTS.md loading")
     parser.add_argument("--allow-project-plugins", action="store_true", help="load trusted Python plugins from this project's .sadhan/plugins/")
 
     args = parser.parse_args()

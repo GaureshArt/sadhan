@@ -170,10 +170,17 @@ class Compactor:
         self._disabled = False
         self.context_usage: tuple[int, int] | None = None
 
-    async def maybe_compact(self, messages: list[Message], tools: list[dict], *, manual=False) -> list[Message] | None:
+    async def maybe_compact(
+        self, messages: list[Message], tools: list[dict], *, manual=False, project: Message | None = None
+    ) -> list[Message] | None:
         if self.window is None and not manual:
             return None
-        used = self.provider.estimate_tokens(messages, tools, self.config.system_prompt)
+
+        def estimate(history):
+            # Count transient guidance without summarizing or saving it.
+            return self.provider.estimate_tokens([project, *history] if project else history, tools, self.config.system_prompt)
+
+        used = estimate(messages)
         if self.window:
             self.context_usage = (used, self.window)
             self.bus.emit(GaugeReported(context_tokens=used, context_window=self.window))
@@ -201,7 +208,7 @@ class Compactor:
             note += f"\n\n[Latest user request, verbatim]\n{question.text}"
         fresh = [Message.user(note), *tail]
 
-        after = self.provider.estimate_tokens(fresh, tools, self.config.system_prompt)
+        after = estimate(fresh)
         if after >= used:
             if not manual:
                 self._disabled = True

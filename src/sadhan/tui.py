@@ -1077,7 +1077,7 @@ class TerminalUI(App):
             draft = await asyncio.to_thread(draft_instructions, self.root)
             if await self.push_screen_wait(ConfirmReport("Create AGENTS.md in the project root?", draft)):
                 await asyncio.to_thread(create_instructions, self.root, draft)
-                self.notice("Created AGENTS.md. Mention @AGENTS.md to include it in a prompt.")
+                self.notice("Created AGENTS.md. Sadhan loads it automatically unless you use --no-files.")
             return True
         if query == "/diff":
             body = await asyncio.to_thread(self.changes.preview)

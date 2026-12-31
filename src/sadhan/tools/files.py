@@ -55,19 +55,19 @@ def open_parent(root: Path, path: str):
         yield directory, parts[-1]
 
 
-def read_text(directory: int, name: str) -> tuple[str, os.stat_result]:
+def read_text(directory: int, name: str, *, max_bytes: int = MAX_BYTES) -> tuple[str, os.stat_result]:
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     fd = os.open(name, flags, dir_fd=directory)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise ValueError("Choose a regular file with a single hard link.")
-        if info.st_size > MAX_BYTES:
-            raise ValueError(f"File exceeds the {MAX_BYTES}-byte limit.")
-        data = stream.read(MAX_BYTES + 1)
+        if info.st_size > max_bytes:
+            raise ValueError(f"File exceeds the {max_bytes}-byte limit.")
+        data = stream.read(max_bytes + 1)
 
-    if len(data) > MAX_BYTES:
-        raise ValueError(f"File exceeds the {MAX_BYTES}-byte limit.")
+    if len(data) > max_bytes:
+        raise ValueError(f"File exceeds the {max_bytes}-byte limit.")
     if b"\0" in data:
         raise ValueError("File contains NUL bytes. Choose a UTF-8 text file.")
     try:
