@@ -377,3 +377,39 @@ def test_new_session_resets_shell_context_and_spending(tmp_path):
     assert agent.provider.model == "test/model" and agent.session_cost().spent == 0
     asyncio.run(sessions_command(agent, "open previous"))
     assert agent.state.messages[0].text == "saved" and agent.session_cost().spent == 0.03
+
+
+def test_init_previews_local_metadata_and_refuses_overwrite(tmp_path):
+    import pytest
+
+    from sadhan.project import create_instructions, draft_instructions
+
+    (tmp_path / "package.json").write_text('{"scripts":{"test":"private command","arbitrary":"ignore"}}')
+    (tmp_path / "pnpm-lock.yaml").touch()
+    (tmp_path / "src").mkdir()
+    (tmp_path / ".env").write_text("PRIVATE=ignore")
+    draft = draft_instructions(tmp_path)
+    assert "pnpm run test" in draft and "src/" in draft
+    assert "private command" not in draft and "ignore" not in draft
+    path = tmp_path / "AGENTS.md"
+    path.symlink_to(tmp_path / ".env")
+    with pytest.raises(ValueError):
+        create_instructions(tmp_path, draft)
+    assert (tmp_path / ".env").read_text() == "PRIVATE=ignore"
+    path.unlink()
+    app = TerminalUI(tmp_path, "test/model")
+
+    async def check():
+        async with app.run_test() as pilot:
+            for key in ("escape", "y"):
+                await pilot.press(*"/init", "enter")
+                await pilot.pause()
+                assert isinstance(app.screen, Report)
+                await pilot.press(key)
+                await pilot.pause()
+                assert path.exists() == (key == "y")
+            assert path.read_text() == draft
+            with pytest.raises(ValueError):
+                draft_instructions(tmp_path)
+
+    asyncio.run(check())

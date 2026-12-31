@@ -48,6 +48,7 @@ from .key_picker import KeyPicker
 from .mentions import MENTION, PARTIAL_MENTION, format_mention, image_paths, matching_paths
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
+from .project import create_instructions, draft_instructions
 from .session_picker import SessionPicker
 from .sessions import export_chat, start_session
 from .skills import list_skills, read_skill
@@ -75,6 +76,7 @@ BUILTIN_COMMANDS = {
     "new": "Start a fresh conversation and reset Bash",
     "stats": "Show session usage, performance and spending",
     "compact": "Summarize older turns in the active context",
+    "init": "Preview and create project instructions in AGENTS.md",
     "exit": "Quit Sadhan",
 }
 
@@ -1081,6 +1083,12 @@ class TerminalUI(App):
                 self.activity = "Compacting context"
                 if not await self.agent.compact():
                     self.notice("No shorter context available. The conversation is unchanged.")
+            return True
+        if query == "/init":
+            draft = await asyncio.to_thread(draft_instructions, self.root)
+            if await self.push_screen_wait(ConfirmReport("Create AGENTS.md in the project root?", draft)):
+                await asyncio.to_thread(create_instructions, self.root, draft)
+                self.notice("Created AGENTS.md. Mention @AGENTS.md to include it in a prompt.")
             return True
         if query == "/help":
             self.push_screen(Report("Sadhan commands", help_text()))
