@@ -68,6 +68,7 @@ BUILTIN_COMMANDS = {
     "continue": "Open the most recently active session",
     "skills": "Browse installed project skills",
     "help": "Show commands, shortcuts and examples",
+    "clear": "Clear the screen and keep conversation context",
     "exit": "Quit Sadhan",
 }
 
@@ -1026,6 +1027,13 @@ class TerminalUI(App):
             self.active_task.cancel()
 
     async def local_command(self, query):
+        if query == "/clear":
+            await self.log_view.remove_children()
+            self.tools.clear()
+            self.reply = self.thinking = None
+            self.reply_text = self.reasoning_text = ""
+            self.notify("Screen cleared · Context retained", timeout=2)
+            return True
         if query == "/help":
             self.push_screen(Report("Sadhan commands", help_text()))
             return True

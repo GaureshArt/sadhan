@@ -301,3 +301,18 @@ def test_local_help_uses_current_command_list(tmp_path):
             assert app.focused is app.input_box
 
     asyncio.run(check())
+
+
+def test_clear_only_removes_visible_rows(tmp_path):
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = [Message.user("original")]
+
+    async def check():
+        async with app.run_test() as pilot:
+            assert app.log_view.children
+            await pilot.press(*"/clear", "enter")
+            await pilot.pause()
+            assert not app.log_view.children
+            assert app.history[0].text == "original" and app.prompts[-1] == "original"
+
+    asyncio.run(check())
