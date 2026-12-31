@@ -4,7 +4,7 @@ from textual.widgets import Collapsible, OptionList
 
 from sadhan.event import MessageCommitted, SkillsListed, TextDelta, ToolFinished, ToolStarted
 from sadhan.messages import Message, TextBlock, ToolResultBlock, ToolUseBlock
-from sadhan.tui import Approval, SkillPicker, TerminalUI
+from sadhan.tui import BUILTIN_COMMANDS, Approval, Report, SkillPicker, TerminalUI
 
 
 def test_welcome_picker_and_tool_transcript(tmp_path):
@@ -34,7 +34,7 @@ def test_welcome_picker_and_tool_transcript(tmp_path):
             await pilot.press("/")
             await pilot.pause()
             assert app.command_list.display
-            assert app.command_matches == ["models", "config", "sessions", "resume", "continue", "skills", "exit", "review"]
+            assert app.command_matches == [*BUILTIN_COMMANDS, "review"]
             await pilot.press("s", "k", "i", "l", "l", "s", "enter")
             await pilot.pause()
             assert isinstance(app.screen, SkillPicker)
@@ -285,3 +285,19 @@ def test_saved_config_startup_and_cli_overrides(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "run_prompt", inspect)
     monkeypatch.setattr(cli, "Compactor", lambda *_: None)
     assert asyncio.run(cli.amain("test/model", None, tmp_path, None, prompt="check", max_cost=0.05, web=False)) == 0
+
+
+def test_local_help_uses_current_command_list(tmp_path):
+    app = TerminalUI(tmp_path, "test/model")
+    app.history = []
+
+    async def check():
+        async with app.run_test(size=(65, 18)) as pilot:
+            await pilot.press(*"/help", "enter")
+            await pilot.pause()
+            assert isinstance(app.screen, Report)
+            assert all(f"/{key}" in app.screen.body.plain for key in BUILTIN_COMMANDS)
+            await pilot.press("escape")
+            assert app.focused is app.input_box
+
+    asyncio.run(check())

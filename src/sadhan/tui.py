@@ -67,6 +67,7 @@ BUILTIN_COMMANDS = {
     "resume": "Choose a saved session in this project",
     "continue": "Open the most recently active session",
     "skills": "Browse installed project skills",
+    "help": "Show commands, shortcuts and examples",
     "exit": "Quit Sadhan",
 }
 
@@ -82,7 +83,7 @@ def command_descriptions(root):
             description, body = read_skill(root, name)
         except (OSError, ValueError):
             continue
-        commands[name] = plain(description or body.strip().splitlines()[0][:240])
+        commands.setdefault(name, plain(description or body.strip().splitlines()[0][:240]))
     return commands
 
 
@@ -151,6 +152,38 @@ def file_change_view(call, result):
         preview.append(plain(line) + "\n", style=style)
         size += len(line) + 1
     return title, preview
+
+
+class Report(ModalScreen):
+    BINDINGS = [("escape", "close", "Close")]
+
+    def __init__(self, heading, body):
+        super().__init__()
+        self.heading = heading
+        self.body = body
+
+    def compose(self) -> ComposeResult:
+        yield Static(self.heading, markup=False, classes="heading")
+        with VerticalScroll():
+            yield Static(self.body, markup=False)
+        yield Static("↑↓ scroll   ·   PgUp/PgDn page   ·   Esc close", classes="hint")
+
+    def action_close(self):
+        self.dismiss()
+
+
+def help_text():
+    text = Text()
+    for name, description in BUILTIN_COMMANDS.items():
+        text.append(f"/{name:<11}", style="bold #91d5c3")
+        text.append(description + "\n")
+    text.append("\nShortcuts\n", style="bold")
+    text.append("↑↓ history or selection   ·   Shift+Enter newline   ·   Esc cancel or close\n"
+                "Ctrl+C copy selection   ·   Ctrl+V paste text or images   ·   Ctrl+D quit\n"
+                "In /models   Tab effort   ·   F2 tokens   ·   Ctrl+T TinyFish\n")
+    text.append("\nExamples\n", style="bold")
+    text.append("Explain @src/main.py    ·    !git status --short    ·    /skills")
+    return text
 
 
 class Approval(ModalScreen[bool]):
@@ -992,8 +1025,15 @@ class TerminalUI(App):
         if self.active_task and not self.active_task.cancelling():
             self.active_task.cancel()
 
+    async def local_command(self, query):
+        if query == "/help":
+            self.push_screen(Report("Sadhan commands", help_text()))
+            return True
+        return False
+
     @work
     async def execute(self, query, images=()):
+        query = query.strip() if query.startswith("/") else query
         if query.strip() == "/config":
             self.busy = False
             self.push_screen(ConfigPicker(self.agent.config, self.agent.session_cost().summary), self.apply_config)
@@ -1005,6 +1045,8 @@ class TerminalUI(App):
             self.active_task = asyncio.current_task()
             self.input_box.placeholder = "Add instructions while Sadhan works"
         try:
+            if query.startswith("/") and await self.local_command(query):
+                return
             if self.running_bash:
                 self.activity = "Running local Bash"
                 self.input_box.placeholder = "Local command · Esc to cancel"
