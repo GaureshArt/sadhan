@@ -162,10 +162,13 @@ class Compactor:
         self.config = config
         self.bus = bus
         self.window = resolve_context_window(config)
-        self._disabled = False
-        self.context_usage: tuple[int, int] | None = None
+        self.reset()
         if self.window is None:
             logger.warning("context window unknown for %s; pass --context-window to enable compaction", config.model)
+
+    def reset(self):
+        self._disabled = False
+        self.context_usage: tuple[int, int] | None = None
 
     async def maybe_compact(self, messages: list[Message], tools: list[dict]) -> list[Message] | None:
         if self.window is None:

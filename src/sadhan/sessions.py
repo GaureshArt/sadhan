@@ -203,6 +203,29 @@ class SessionRecorder:
             logger.exception("Session write failed; recording disabled: %s", self.name)
 
 
+async def start_session(agent, name=None):
+    recorder = agent.recorder
+    if recorder.saving_failed:
+        raise ValueError("This conversation isn't saving. Export or copy it before restarting Sadhan.")
+    history = []
+    cost = None
+    if name is None:
+        name = new_session_name()
+    else:
+        path = recorder.sessions_dir / (validate_id(name) + ".jsonl")
+        history, cost = await asyncio.to_thread(load_session, path)
+    bash = agent.tools.get("bash")
+    if bash is not None:
+        await bash.close()
+    agent.state = State(messages=history)
+    recorder.name = name
+    if cost is not None:
+        agent.restore_session_cost(cost)
+    if agent.compactor:
+        agent.compactor.reset()
+    agent.bus.emit(SessionOpened(name=name, messages=history, cost_summary=agent.session_cost().summary))
+
+
 async def sessions_command(agent, request, *, resume=False):
     recorder = agent.recorder
     parts = request.split(maxsplit=2)
@@ -214,18 +237,7 @@ async def sessions_command(agent, request, *, resume=False):
     elif parts[0] == "open" and len(parts) == 2:
         name = validate_id(parts[1])
         if name != recorder.name:
-            path = recorder.sessions_dir / (name + ".jsonl")
-            history, cost = await asyncio.to_thread(load_session, path)
-            bash = getattr(agent, "tools", {}).get("bash")
-            if bash is not None:
-                await bash.close()
-            agent.state = State(messages=history)
-            recorder.name = name
-            agent.restore_session_cost(cost)
-            recorder.saving_failed = False
-            if agent.compactor:
-                agent.compactor = await asyncio.to_thread(type(agent.compactor), agent.provider, agent.config, agent.bus)
-        agent.bus.emit(SessionOpened(name=name, messages=agent.state.messages, cost_summary=agent.session_cost().summary))
+            await start_session(agent, name)
     elif parts[0] == "rename" and len(parts) == 3:
         await asyncio.to_thread(recorder.rename, parts[1], parts[2])
         agent.bus.emit(SessionRenamed(name=parts[1], title=parts[2]))

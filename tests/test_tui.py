@@ -355,3 +355,25 @@ def test_markdown_export_is_private_and_excludes_tool_data(tmp_path):
     path.parent.symlink_to(tmp_path / "original")
     with pytest.raises(OSError):
         export_chat(tmp_path, [request])
+
+
+def test_new_session_resets_shell_context_and_spending(tmp_path):
+    from unittest.mock import AsyncMock
+
+    from sadhan.agent import Agent
+    from sadhan.config import Config
+    from sadhan.provider import LiteLLMProvider
+    from sadhan.sessions import SessionRecorder, sessions_command, start_session
+
+    shell = AsyncMock()
+    agent = Agent(config=Config(model="test/model"), provider=LiteLLMProvider("test/model"), tools={"bash": shell}, hooks=[])
+    agent.recorder = SessionRecorder(tmp_path / ".sadhan/sessions", "previous")
+    agent.bus.subscribe(agent.recorder.handle)
+    agent._commit(Message.user("saved"))
+    agent.recorder.record_charge(0.03, False)
+    asyncio.run(start_session(agent))
+    shell.close.assert_awaited_once()
+    assert agent.recorder.name != "previous" and not agent.state.messages
+    assert agent.provider.model == "test/model" and agent.session_cost().spent == 0
+    asyncio.run(sessions_command(agent, "open previous"))
+    assert agent.state.messages[0].text == "saved" and agent.session_cost().spent == 0.03
