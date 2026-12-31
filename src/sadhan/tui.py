@@ -47,6 +47,7 @@ from .event import (
 from .images import IMAGE_COLOR, MAX_IMAGES, SUFFIXES, ImageBlock, data_bytes, preview
 from .key_picker import KeyPicker
 from .mentions import MENTION, PARTIAL_MENTION, format_mention, image_paths, matching_paths
+from .messages import Message as ChatMessage
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
 from .project import create_instructions, draft_instructions
@@ -80,6 +81,7 @@ BUILTIN_COMMANDS = {
     "compact": "Summarize older turns in the active context",
     "init": "Preview and create project instructions in AGENTS.md",
     "diff": "Review the last turn’s file tool changes",
+    "undo": "Confirm rollback of the last turn’s file tool changes",
     "exit": "Quit Sadhan",
 }
 
@@ -1103,6 +1105,19 @@ class TerminalUI(App):
         if query == "/diff":
             body = await asyncio.to_thread(self.changes.preview)
             self.push_screen(Report("Last turn · File tool changes", body))
+            return True
+        if query == "/undo":
+            prompt = self.changes.undo_prompt()
+            if await self.push_screen_wait(ConfirmReport("Undo file changes?", prompt)):
+                count = len(self.changes.files)
+                try:
+                    await asyncio.to_thread(self.changes.undo, self.root)
+                finally:
+                    reverted = count - len(self.changes.files)
+                    if reverted:
+                        note = f"[Local undo] Reverted {reverted} of {count} file tool changes. Recheck files before further edits."
+                        self.agent._commit(ChatMessage.user(note), "/undo")
+                        self.notice(note)
             return True
         if query == "/help":
             self.push_screen(Report("Sadhan commands", help_text()))

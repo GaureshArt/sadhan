@@ -413,3 +413,40 @@ def test_init_previews_local_metadata_and_refuses_overwrite(tmp_path):
                 draft_instructions(tmp_path)
 
     asyncio.run(check())
+
+
+def test_diff_and_undo_require_confirmation_and_update_context(tmp_path):
+    from unittest.mock import AsyncMock
+
+    from sadhan.agent import Agent
+    from sadhan.config import Config
+    from sadhan.event import StepStarted
+    from sadhan.provider import LiteLLMProvider
+    from sadhan.tools.files import WriteFile, WriteParams
+
+    writer = WriteFile(tmp_path)
+    agent = Agent(config=Config(working_dir=tmp_path), provider=LiteLLMProvider("test"), tools={"write_file": writer}, hooks=[])
+    app = TerminalUI(tmp_path, "test")
+    app.run_async = AsyncMock()
+    agent.bus.subscribe(app.handle)
+
+    async def check():
+        await app.interact(agent, AsyncMock())
+        async with app.run_test() as pilot:
+            agent.bus.emit(StepStarted(step=1))
+            await writer.run(WriteParams(path="file", content="example"))
+            await pilot.press(*"/diff", "enter")
+            await pilot.pause()
+            assert "+example" in app.screen.body.plain
+            await pilot.press("escape")
+            for key in ("n", "y"):
+                await pilot.press(*"/undo", "enter")
+                await pilot.pause()
+                assert "Delete" in app.screen.body
+                await pilot.press(key)
+                await pilot.pause()
+                assert (tmp_path / "file").exists() == (key == "n")
+            assert "Local undo" in agent.state.messages[-1].text
+            assert app.focused is app.input_box
+
+    asyncio.run(check())

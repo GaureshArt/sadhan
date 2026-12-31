@@ -1,12 +1,13 @@
 """One in-memory checkpoint for the active TUI turn."""
 
+import os
 from dataclasses import dataclass
 from difflib import unified_diff
 
 from rich.text import Text
 
 from .terminal import plain
-from .tools.files import version
+from .tools.files import open_parent, read_text, save_text, version
 
 MAX_SNAPSHOT_CHARS = 8 * 1024 * 1024
 MAX_PREVIEW = 60_000
@@ -50,6 +51,39 @@ class TurnChanges:
             self.files.pop(path, None)
         else:
             self.files[path] = Change(before, after, version(current))
+
+    def undo_prompt(self):
+        if self.problem:
+            raise ValueError(self.problem + " Incomplete checkpoint. Undo disabled.")
+        if not self.files:
+            raise ValueError("Nothing to undo. Only the last turn’s edit_file and write_file changes are tracked.")
+        paths = [f"{'Delete' if change.before is None else 'Restore'}  {path!r}" for path, change in self.files.items()]
+        return "Bash and plugin changes, chat history and charges will remain.\n\n" + "\n".join(paths)
+
+    def undo(self, root):
+        self.undo_prompt()
+        total = len(self.files)
+        # Check every path before modifying any. Recheck each file immediately before restoring it.
+        for apply in (False, True):
+            for path, change in list(self.files.items()):
+                try:
+                    with open_parent(root, path) as (directory, name):
+                        current, info = read_text(directory, name)
+                        if version(info) != change.stamp or current != change.after:
+                            raise ValueError("File changed after the agent's edit.")
+                        if not apply:
+                            continue
+                        if change.before is None:
+                            if version(os.stat(name, dir_fd=directory, follow_symlinks=False)) != change.stamp:
+                                raise ValueError("File changed during undo.")
+                            os.unlink(name, dir_fd=directory)
+                        else:
+                            save_text(directory, name, change.before, info)
+                        del self.files[path]
+                except (OSError, ValueError) as exc:
+                    reason = exc.strerror if isinstance(exc, OSError) else str(exc)
+                    raise ValueError(f"Undo stopped at {path!r}. {reason} Reverted {total - len(self.files)} of {total} files.") from None
+        self.reset()
 
     def preview(self):
         text = Text()
