@@ -207,3 +207,28 @@ def test_open_session_restores_cost_and_flags_unpriced_history(tmp_path):
     assert agent.session_cost().incomplete
     assert asyncio.run(agent.run("blocked")) is None
     assert agent.progress.stop_reason == "session_budget"
+
+
+def test_stats_restore_usage_and_tool_failures(tmp_path):
+    from sadhan.event import RunFinished, StepStarted, ToolFinished, ToolStarted
+    from sadhan.messages import ToolResultBlock, ToolUseBlock
+    from sadhan.sessions import SessionRecorder, SessionStats, load_session
+
+    recorder = SessionRecorder(tmp_path / ".sadhan/sessions", "metrics")
+    provider = LiteLLMProvider("test")
+    provider.on_charge = recorder.record_charge
+    recorder.handle(StepStarted(step=1))
+    reply = response(0.2)
+    reply.usage.prompt_tokens_details = {"cached_tokens": 12}
+    reply.usage.completion_tokens_details = {"reasoning_tokens": 2}
+    provider._charge(reply, [], 0.5)
+    call = ToolUseBlock(id="one", name="bash", input={})
+    recorder.handle(ToolStarted(call=call))
+    recorder.handle(ToolFinished(call=call, result=ToolResultBlock(tool_use_id="one", content="", exit_code=1)))
+    recorder.handle(RunFinished(status="error"))
+    stats = SessionStats()
+    messages, cost = load_session(recorder.sessions_dir / "metrics.jsonl", stats)
+    assert not messages and cost.spent == 0.2 and not cost.incomplete
+    assert stats == recorder.stats
+    assert stats.runs == stats.steps == stats.calls == stats.failures == stats.responses == 1
+    assert (stats.inputs, stats.outputs, stats.reasoning, stats.cached, stats.model_seconds) == (20, 4, 2, 12, 0.5)

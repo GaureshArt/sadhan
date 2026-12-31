@@ -6,6 +6,7 @@ from collections.abc import Callable
 from contextlib import aclosing, contextmanager
 from functools import lru_cache
 from logging import getLogger
+from time import monotonic
 from typing import Any
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -92,6 +93,7 @@ class Usage(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     reasoning_tokens: int | None = None
+    cached_tokens: int | None = None
 
 
 class ChatResult(BaseModel):
@@ -122,7 +124,7 @@ class LiteLLMProvider(Provider):
         self.catalog = None
         self.modalities: dict[str, ModelIO] = {}
         self.effort = "default"
-        self.on_charge: Callable[[float | None, bool], None] | None = None
+        self.on_charge: Callable[[float | None, bool, Usage | None, float], None] | None = None
         self.on_reasoning: TextCallback | None = None
         self._continuation: tuple[Message, str, str | None, dict] | None = None
         self.api_base: str | None = api_base or None
@@ -248,7 +250,8 @@ class LiteLLMProvider(Provider):
         if self.max_cost is not None and (self.spent >= self.max_cost or math.isclose(self.spent, self.max_cost, rel_tol=1e-12)):
             raise CostLimitError(f"Cost limit reached (${self.spent:.6f} spent, ${self.max_cost:g} limit).")
 
-    def _charge(self, response, chunks) -> None:
+    def _charge(self, response, chunks, seconds=0.0) -> Usage | None:
+        usage = self._collect_usage(response)
         try:
             cost = getattr(getattr(response, "usage", None), "cost", None)
             if cost is None:
@@ -258,7 +261,7 @@ class LiteLLMProvider(Provider):
                         break
             estimated = cost is None
             if estimated:
-                if self._collect_usage(response) is None:
+                if usage is None:
                     raise ValueError
                 cost = litellm.completion_cost(completion_response=response, model=self.model)
             cost = float(cost)
@@ -267,14 +270,15 @@ class LiteLLMProvider(Provider):
         except Exception:
             self._incomplete = True
             if self.on_charge:
-                self.on_charge(None, False)
+                self.on_charge(None, False, usage, seconds)
             if self.max_cost is not None:
                 raise CostLimitError("Cannot determine request cost. Stopping because a spending limit is set.") from None
-            return
+            return usage
         self._estimated |= estimated
         self.spent += cost
         if self.on_charge:
-            self.on_charge(cost, estimated)
+            self.on_charge(cost, estimated, usage, seconds)
+        return usage
 
     def _collect_usage(self, response: Any) -> Usage | None:
         raw = getattr(response, "usage", None)
@@ -286,7 +290,9 @@ class LiteLLMProvider(Provider):
             return None
         details = getattr(raw, "completion_tokens_details", None)
         reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else getattr(details, "reasoning_tokens", None)
-        return Usage(prompt_tokens=prompt or 0, completion_tokens=completion or 0, reasoning_tokens=reasoning)
+        inputs = getattr(raw, "prompt_tokens_details", None)
+        cached = inputs.get("cached_tokens") if isinstance(inputs, dict) else getattr(inputs, "cached_tokens", None)
+        return Usage(prompt_tokens=prompt or 0, completion_tokens=completion or 0, reasoning_tokens=reasoning, cached_tokens=cached)
 
     async def chat(
         self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None
@@ -313,6 +319,7 @@ class LiteLLMProvider(Provider):
                 kwargs["extra_body"] = {"reasoning": {"effort": self.effort}}
             else:
                 kwargs["reasoning_effort"] = self.effort
+        started = monotonic()
         with redact_key_errors(self.api_key):
             async with aclosing(await acompletion(**kwargs)) as stream:
                 async for chunk in stream:
@@ -329,8 +336,8 @@ class LiteLLMProvider(Provider):
 
         if response is None:
             raise RuntimeError("Model returned an empty stream")
-        self._charge(response, chunks)
-        return ChatResult(message=self._from_response(response), usage=self._collect_usage(response))
+        usage = self._charge(response, chunks, monotonic() - started)
+        return ChatResult(message=self._from_response(response), usage=usage)
 
     def estimate_tokens(self, messages: list[Message], tools: list[dict], system_prompt: str | None) -> int:
         wire = self._to_wire(messages, system_prompt)

@@ -8,10 +8,24 @@ import stat
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 
 from pydantic import BaseModel, Field, ValidationError
 
-from .event import CostReported, Event, EventBus, MessageCommitted, SessionOpened, SessionRenamed, SessionSaveFailed, SessionsListed
+from .event import (
+    CostReported,
+    Event,
+    EventBus,
+    MessageCommitted,
+    RunFinished,
+    SessionOpened,
+    SessionRenamed,
+    SessionSaveFailed,
+    SessionsListed,
+    StepStarted,
+    ToolFinished,
+    ToolStarted,
+)
 from .messages import Message
 from .state import State
 
@@ -54,12 +68,53 @@ def session_file(fd, name, mode):
     return os.fdopen(handle, mode, encoding="utf-8")
 
 
+class SessionStats(BaseModel, extra="forbid", strict=True, allow_inf_nan=False):
+    runs: int = 0
+    steps: int = 0
+    calls: int = 0
+    failures: int = 0
+    seconds: float = 0.0
+    responses: int = 0
+    model_seconds: float = 0.0
+    inputs: int = 0
+    outputs: int = 0
+    cached: int = 0
+    reasoning: int = 0
+    cache_reports: int = 0
+    reasoning_reports: int = 0
+    partial: bool = False
+
+    def add(self, other):
+        for key, value in other:
+            if key != "partial":
+                setattr(self, key, getattr(self, key) + value)
+        self.partial |= other.partial
+
+    def report(self, agent):
+        def reported(total, count):
+            return f"{total:,} ({count}/{self.responses} responses)" if count else "unreported"
+
+        return (
+            f"{agent.provider.model} · effort {agent.provider.effort}\n"
+            f"Session {agent.session_cost().summary}\n\n"
+            f"Runs      {self.runs:,}    Steps  {self.steps:,}\n"
+            f"Tools     {self.calls:,} calls · {self.failures:,} failed or skipped\n"
+            f"Time      {self.seconds:.1f}s in runs · {self.model_seconds:.1f}s in model responses\n\n"
+            f"Model responses   {self.responses:,}\n"
+            f"Input tokens      {self.inputs:,}\n"
+            f"  Cached          {reported(self.cached, self.cache_reports)}\n"
+            f"Output tokens     {self.outputs:,}\n"
+            f"  Reasoning       {reported(self.reasoning, self.reasoning_reports)}"
+            + ("\n\nPartial metrics · some history lacks usage data." if self.partial else "")
+        )
+
+
 class Charge(BaseModel, strict=True, extra="forbid"):
     usd: float | None = Field(ge=0, allow_inf_nan=False)
     estimated: bool
 
 
-def load_session(path: Path) -> tuple[list[Message], CostReported]:
+def load_session(path: Path, stats: SessionStats | None = None) -> tuple[list[Message], CostReported]:
     validate_id(path.stem)
     messages = []
     spent = 0.0
@@ -69,11 +124,18 @@ def load_session(path: Path) -> tuple[list[Message], CostReported]:
             if line.strip():
                 try:
                     record = json.loads(line)
+                    if stats is not None:
+                        if "stats" in record:
+                            stats.add(SessionStats.model_validate(record["stats"]))
+                        elif "charge" in record or record.get("v") == 1:
+                            stats.partial = True
                     if "charge" in record:
                         charge = Charge.model_validate(record["charge"])
                         spent += charge.usd or 0
                         estimated |= charge.estimated
                         incomplete |= charge.usd is None
+                        continue
+                    if "stats" in record:
                         continue
                     message = Message.model_validate(record["message"])
                     messages.append(message)
@@ -143,6 +205,9 @@ class SessionRecorder:
         self.name = validate_id(name or new_session_name())
         self.bus = bus
         self.saving_failed = False
+        self.stats = SessionStats()
+        self._run = SessionStats()
+        self._started = None
 
     def titles(self, *, include_unsaved=True):
         with directory(self.sessions_dir) as fd:
@@ -184,8 +249,32 @@ class SessionRecorder:
         if isinstance(event, MessageCommitted):
             self._append({"message": event.message.model_dump(mode="json")}, event.original_prompt)
 
-    def record_charge(self, usd: float | None, estimated: bool) -> None:
-        self._append({"charge": Charge(usd=usd, estimated=estimated).model_dump()})
+        elif isinstance(event, StepStarted):
+            if event.step == 1:
+                self._started = monotonic()
+                self._run = SessionStats(runs=1)
+            self._run.steps += 1
+        elif isinstance(event, ToolStarted):
+            self._run.calls += 1
+        elif isinstance(event, ToolFinished):
+            self._run.failures += int(event.result.is_error or bool(event.result.exit_code))
+        elif isinstance(event, RunFinished) and self._started is not None:
+            self._run.seconds = monotonic() - self._started
+            self._started = None
+            self.stats.add(self._run)
+            self._append({"stats": self._run.model_dump(exclude_defaults=True)})
+
+    def record_charge(self, usd: float | None, estimated: bool, usage=None, seconds=0.0) -> None:
+        stats = SessionStats(responses=1, model_seconds=seconds, partial=usage is None)
+        if usage:
+            stats.inputs = usage.prompt_tokens
+            stats.outputs = usage.completion_tokens
+            stats.cached = usage.cached_tokens or 0
+            stats.reasoning = usage.reasoning_tokens or 0
+            stats.cache_reports = int(usage.cached_tokens is not None)
+            stats.reasoning_reports = int(usage.reasoning_tokens is not None)
+        self.stats.add(stats)
+        self._append({"charge": Charge(usd=usd, estimated=estimated).model_dump(), "stats": stats.model_dump(exclude_defaults=True)})
 
     def _append(self, data: dict, original_prompt: str | None = None) -> None:
         if self.saving_failed:
@@ -208,17 +297,19 @@ async def start_session(agent, name=None):
     if recorder.saving_failed:
         raise ValueError("This conversation isn't saving. Export or copy it before restarting Sadhan.")
     history = []
+    stats = SessionStats()
     cost = None
     if name is None:
         name = new_session_name()
     else:
         path = recorder.sessions_dir / (validate_id(name) + ".jsonl")
-        history, cost = await asyncio.to_thread(load_session, path)
+        history, cost = await asyncio.to_thread(load_session, path, stats)
     bash = agent.tools.get("bash")
     if bash is not None:
         await bash.close()
     agent.state = State(messages=history)
     recorder.name = name
+    recorder.stats = stats
     if cost is not None:
         agent.restore_session_cost(cost)
     if agent.compactor:

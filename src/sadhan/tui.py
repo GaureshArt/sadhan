@@ -73,6 +73,7 @@ BUILTIN_COMMANDS = {
     "copy": "Copy the latest assistant response",
     "export": "Save chat text to a private Markdown file",
     "new": "Start a fresh conversation and reset Bash",
+    "stats": "Show session usage, performance and spending",
     "exit": "Quit Sadhan",
 }
 
@@ -1053,6 +1054,9 @@ class TerminalUI(App):
             return True
         if query == "/new":
             await start_session(self.agent)
+            return True
+        if query == "/stats":
+            self.push_screen(Report("Session statistics", plain(self.agent.recorder.stats.report(self.agent))))
             return True
         if query == "/help":
             self.push_screen(Report("Sadhan commands", help_text()))

@@ -213,8 +213,9 @@ async def amain(
             name = latest_session_name(session_dir)
         except FileNotFoundError:
             raise SystemExit(f"Sadhan: No sessions in {session_dir} yet") from None
+    recorder = SessionRecorder(session_dir, name=name, bus=bus)
     if name:
-        history, saved_cost = load_session(session_dir / f"{name}.jsonl")
+        history, saved_cost = load_session(session_dir / f"{name}.jsonl", recorder.stats)
     provider = LiteLLMProvider(config.model, config.api_base)
     provider.effort = effort
     provider.preferences = preferences
@@ -245,7 +246,6 @@ async def amain(
 
         provider.choose_key = choose_key
     compactor = await asyncio.to_thread(Compactor, provider, config, bus)
-    recorder = SessionRecorder(session_dir, name=name, bus=bus)
     bus.subscribe(recorder.handle)
     agent = Agent(provider=provider, config=config, tools=host.tools, bus=bus, hooks=host.before_tool_hooks, history=history, compactor=compactor)
     agent.recorder = recorder
