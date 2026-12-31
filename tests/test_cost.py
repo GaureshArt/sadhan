@@ -232,3 +232,44 @@ def test_stats_restore_usage_and_tool_failures(tmp_path):
     assert stats == recorder.stats
     assert stats.runs == stats.steps == stats.calls == stats.failures == stats.responses == 1
     assert (stats.inputs, stats.outputs, stats.reasoning, stats.cached, stats.model_seconds) == (20, 4, 2, 12, 0.5)
+
+
+def test_manual_compaction_keeps_last_turn_and_accounts_for_cost():
+    from sadhan.compaction import Compactor
+    from sadhan.messages import Message
+
+    provider = LiteLLMProvider("test")
+    agent = Agent(provider=provider, config=Config(context_window=100000, max_session_cost=0.05), tools=ToolRegistry(), hooks=[])
+    agent.compactor = Compactor(provider, agent.config, agent.bus)
+    provider.estimate_tokens = Mock(side_effect=[2000, 1000])
+    history = [Message.user("previous"), provider._from_response(response()), Message.user("current"), provider._from_response(response())]
+    agent.state.messages = history
+
+    async def summarize(**kwargs):
+        provider._charge(response(0.05), [])
+        return NS(message=provider._from_response(response(text="short summary")))
+
+    provider.chat = AsyncMock(side_effect=summarize)
+    assert asyncio.run(agent.compact())
+    assert agent.state.messages[1:] == history[2:]
+    assert "short summary" in agent.state.messages[0].text
+    assert agent.session_cost().spent == 0.05
+    with pytest.raises(ValueError, match="Session cost limit"):
+        asyncio.run(agent.compact())
+    provider.chat.assert_awaited_once()
+
+
+def test_manual_compaction_never_discards_history_on_failure():
+    from sadhan.compaction import Compactor
+    from sadhan.messages import Message
+
+    provider = LiteLLMProvider("test")
+    agent = Agent(provider=provider, config=Config(context_window=8192), tools=ToolRegistry(), hooks=[])
+    agent.compactor = Compactor(provider, agent.config, agent.bus)
+    provider.estimate_tokens = Mock(return_value=500)
+    provider.chat = AsyncMock(side_effect=RuntimeError("offline"))
+    history = [Message.user("first"), provider._from_response(response()), Message.user("second")]
+    agent.state.messages = history
+    with pytest.raises(ValueError, match="unchanged"):
+        asyncio.run(agent.compact())
+    assert agent.state.messages == history

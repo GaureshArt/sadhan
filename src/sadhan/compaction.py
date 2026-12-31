@@ -170,16 +170,23 @@ class Compactor:
         self._disabled = False
         self.context_usage: tuple[int, int] | None = None
 
-    async def maybe_compact(self, messages: list[Message], tools: list[dict]) -> list[Message] | None:
-        if self.window is None:
+    async def maybe_compact(self, messages: list[Message], tools: list[dict], *, manual=False) -> list[Message] | None:
+        if self.window is None and not manual:
             return None
         used = self.provider.estimate_tokens(messages, tools, self.config.system_prompt)
-        self.context_usage = (used, self.window)
-        self.bus.emit(GaugeReported(context_tokens=used, context_window=self.window))
-        if self._disabled or used < self.window * self.config.compact_at:
-            return None
-
-        cut = choose_cut(messages, int(self.window * KEEP_RECENT))
+        if self.window:
+            self.context_usage = (used, self.window)
+            self.bus.emit(GaugeReported(context_tokens=used, context_window=self.window))
+        if manual:
+            # Keep the latest user turn intact, including all tool calls and results.
+            turns = [i for i, m in enumerate(messages) if m.role == "user" and (m.text or m.images)]
+            if len(turns) < 2 or not any(m.role == "assistant" for m in messages[:turns[-1]]):
+                return None
+            cut = turns[-1]
+        else:
+            if self._disabled or used < self.window * self.config.compact_at:
+                return None
+            cut = choose_cut(messages, int(self.window * KEEP_RECENT))
         if cut is None:
             return None
         head, tail = messages[:cut], messages[cut:]
@@ -187,18 +194,24 @@ class Compactor:
         question = next((m for m in reversed(head) if m.role == "user" and m.text), None)
 
         summary = await self._summarize(head)
+        if manual and not summary:
+            raise ValueError("Could not generate a summary. Context unchanged.")
         note = SUMMARY_PREFIX + summary if summary else TRUNCATION_NOTE
-        if question:
+        if question and not manual:
             note += f"\n\n[Latest user request, verbatim]\n{question.text}"
         fresh = [Message.user(note), *tail]
 
         after = self.provider.estimate_tokens(fresh, tools, self.config.system_prompt)
         if after >= used:
-            self._disabled = True
+            if not manual:
+                self._disabled = True
             logger.warning("compaction did not shrink context (%d -> %d); disabled", used, after)
             return None
 
-        self.context_usage = (after, self.window)
+        self._disabled = False
+        if self.window:
+            self.context_usage = (after, self.window)
+            self.bus.emit(GaugeReported(context_tokens=after, context_window=self.window))
         self.bus.emit(ContextCompacted(before_tokens=used, after_tokens=after, replaced_messages=len(head), fallback=not summary))
         return fresh
 

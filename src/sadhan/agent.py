@@ -355,6 +355,38 @@ class Agent:
             results.append(result)
             self.bus.emit(ToolFinished(call=call, result=result))
 
+    def _start_budget(self) -> str | None:
+        budget = self.config.max_cost
+        if self.config.max_session_cost is not None:
+            session = self.session_cost()
+            if session.incomplete or session.spent >= session.limit or isclose(session.spent, session.limit, rel_tol=1e-12):
+                reason = "Session cost is incomplete" if session.incomplete else "Session cost limit reached"
+                return f"{reason} ({session.summary}). Review the session budget in /config."
+            remaining = session.limit - session.spent
+            budget = remaining if budget is None else min(budget, remaining)
+        if budget is not None or hasattr(self.provider, "reset_budget"):
+            self.provider.reset_budget(budget)
+        return None
+
+    async def compact(self) -> bool:
+        if self._steering is not None or not self.compactor:
+            raise ValueError("Compaction unavailable. Wait for the current run to finish.")
+        if error := self._start_budget():
+            raise ValueError(error)
+        try:
+            async with asyncio.timeout(self.config.timeout):
+                fresh = await self.compactor.maybe_compact(self.state.messages, self.tools.schemas(), manual=True)
+            if fresh is None:
+                return False
+            self.state.messages = fresh
+            return True
+        except TimeoutError:
+            raise ValueError("Compaction timed out. Context unchanged.") from None
+        finally:
+            if cost := self._cost_status():
+                self.bus.emit(cost)
+                self._session_costs[self._session_id] = self.session_cost(cost)
+
     async def run(self, user_query: str, *, original_prompt: str | None = None, images: tuple[ImageBlock, ...] = ()):
         if self._steering is not None:
             raise RuntimeError("An agent run is already active.")
@@ -365,18 +397,10 @@ class Agent:
         self._correction = None
         self._correction_count = 0
         self._is_step_tool_failed = False
-        budget = self.config.max_cost
-        if self.config.max_session_cost is not None:
-            session = self.session_cost()
-            if session.incomplete or session.spent >= session.limit or isclose(session.spent, session.limit, rel_tol=1e-12):
-                self.progress.stop_reason = "session_budget"
-                reason = "Session cost is incomplete" if session.incomplete else "Session cost limit reached"
-                self._stop(f"{reason} ({session.summary}). Review the session budget in /config.")
-                return None
-            remaining = session.limit - session.spent
-            budget = remaining if budget is None else min(budget, remaining)
-        if budget is not None or hasattr(self.provider, "reset_budget"):
-            self.provider.reset_budget(budget)
+        if error := self._start_budget():
+            self.progress.stop_reason = "session_budget"
+            self._stop(error)
+            return None
         timeout = getattr(self.config, "timeout", None)
         self._steering = deque()
         try:

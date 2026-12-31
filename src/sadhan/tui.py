@@ -74,6 +74,7 @@ BUILTIN_COMMANDS = {
     "export": "Save chat text to a private Markdown file",
     "new": "Start a fresh conversation and reset Bash",
     "stats": "Show session usage, performance and spending",
+    "compact": "Summarize older turns in the active context",
     "exit": "Quit Sadhan",
 }
 
@@ -190,6 +191,19 @@ def help_text():
     text.append("\nExamples\n", style="bold")
     text.append("Explain @src/main.py    ·    !git status --short    ·    /skills")
     return text
+
+
+class ConfirmReport(Report):
+    BINDINGS = [("y", "confirm", "Confirm"), ("n", "close", "Cancel")]
+
+    def compose(self) -> ComposeResult:
+        yield Static(self.heading, markup=False, classes="heading")
+        with VerticalScroll():
+            yield Static(self.body, markup=False)
+        yield Static("y confirm   ·   n or Esc cancel", classes="hint")
+
+    def action_confirm(self):
+        self.dismiss(True)
 
 
 class Approval(ModalScreen[bool]):
@@ -1057,6 +1071,16 @@ class TerminalUI(App):
             return True
         if query == "/stats":
             self.push_screen(Report("Session statistics", plain(self.agent.recorder.stats.report(self.agent))))
+            return True
+        if query == "/compact":
+            if await self.push_screen_wait(ConfirmReport(
+                "Compact context?",
+                "Summarize older turns using the current model. This may cost money. The saved transcript stays intact.",
+            )):
+                self.active_task = asyncio.current_task()
+                self.activity = "Compacting context"
+                if not await self.agent.compact():
+                    self.notice("No shorter context available. The conversation is unchanged.")
             return True
         if query == "/help":
             self.push_screen(Report("Sadhan commands", help_text()))
