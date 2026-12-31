@@ -5,15 +5,18 @@ import os
 import sys
 from pathlib import Path
 
+from litellm.exceptions import BadRequestError
+
 from .agent import Agent
 from .cli import CliRenderer, choose_model_key
 from .compaction import Compactor
 from .config import Config
+from .credentials import ProviderKeys
 from .event import ErrorOccurred, EventBus, ProjectPluginsSkipped, ReasoningDelta, SkillInvoked, SkillsListed
 from .hooks.bash_approval import register as register_bash_approval
 from .mentions import file_context, filter_images
 from .messages import Message
-from .models import DEFAULT, LEVELS, models_command
+from .models import DEFAULT, LEVELS, model_provider, models_command
 from .plugins import PluginHost, load_plugins
 from .preferences import Preferences
 from .provider import LiteLLMProvider, vision_supported
@@ -172,6 +175,7 @@ async def amain(
 
         tui = TerminalUI(workdir, model if effort == DEFAULT else f"{model} · {effort}")
     bus.subscribe((tui or CliRenderer()).handle)
+    notify = tui.notice if tui else print
     host = PluginHost(config=config, bus=bus)
     BashTool.register(host)
     register_bash_approval(host, interactive=prompt is None, confirm=tui.approve if tui else None)
@@ -179,7 +183,13 @@ async def amain(
     if files:
         register_files(host)
     if web:
-        register_web(host)
+        try:
+            web_keys = ProviderKeys("tinyfish", None, {})
+            web_key = await asyncio.to_thread(web_keys.restore, preferences) if web_keys.scope in preferences.key_refs else None
+        except ValueError:
+            notify("Saved TinyFish key unavailable. Use /models tinyfish to choose another key.")
+        else:
+            register_web(host, web_key)
     personal_plugins = Path.home() / ".sadhan" / "plugins"
     project_plugins = workdir / ".sadhan" / "plugins"
     load_plugins(personal_plugins, host)
@@ -208,6 +218,18 @@ async def amain(
     provider = LiteLLMProvider(config.model, config.api_base)
     provider.effort = effort
     provider.preferences = preferences
+    if preferences.key_refs:
+        try:
+            route = model_provider(model)
+        except (BadRequestError, ValueError):
+            route = None  # Let LiteLLM handle unknown routes without a remembered key.
+        if route:
+            try:
+                keys = ProviderKeys(route, config.api_base, {})
+                provider.api_key = await asyncio.to_thread(keys.restore, preferences)
+            except ValueError:
+                provider.credential_error = "Selected API key unavailable. Unlock the keyring or choose credentials in /models."
+                notify(provider.credential_error)
     provider.temperature = config.temperature
     provider.token_defaults = (config.context_window, max_output_tokens)
     provider.max_output_tokens = config.max_output_tokens
@@ -230,7 +252,6 @@ async def amain(
     provider.on_charge = recorder.record_charge
     if name:
         agent.restore_session_cost(saved_cost)
-        notify = tui.notice if tui else print
         notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages) · Session {agent.session_cost().summary}")
     try:
         if prompt is not None:

@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 import secretstorage
 from pydantic import SecretStr
 
+from .preferences import Preferences
+
 LABEL = re.compile(r"[\w][\w .-]{0,47}")
 ALIASES = {
     "openrouter": ("OR_API_KEY",),
@@ -50,13 +52,45 @@ def collection(*, create=False):
 class ProviderKeys:
     def __init__(self, provider, base, session):
         self.provider = provider
-        endpoint = base or os.getenv(f"{provider.upper()}_API_BASE") or os.getenv(f"{provider.upper()}_BASE_URL")
+        # Match LiteLLM's endpoint precedence when both variables are set.
+        api_base = os.getenv(f"{provider.upper()}_API_BASE")
+        base_url = os.getenv(f"{provider.upper()}_BASE_URL")
+        endpoint = base or api_base or base_url
+        if provider == "openai":
+            endpoint = base or base_url or api_base
         if provider == "tinyfish":
             # The SDK routes search and fetch independently of model endpoints.
             endpoint = None
         self.destination = urlsplit(endpoint).hostname if endpoint else "provider default"
         self.attrs = {"application": "sadhan", "provider": provider, "endpoint": sha256((endpoint or "").encode()).hexdigest()}
+        self.scope = f"{provider}:{self.attrs['endpoint']}"
         self.session = session.setdefault((provider, endpoint), {})
+
+    @staticmethod
+    def _reference(kind, name):
+        # Fingerprint the label, never the API key. Only resolve against trusted choices.
+        return f"{kind}:{sha256(name.encode()).hexdigest()}"
+
+    def _remember(self, kind, name):
+        if kind == "default" and self.provider == "tinyfish":
+            return  # Disabling web tools only affects this session.
+        try:
+            Preferences.save_key_reference(self.scope, None if kind == "default" else self._reference(kind, name))
+        except (OSError, ValueError):
+            raise ValueError("Could not save the key selection in ~/.sadhan/config.json.") from None
+
+    def restore(self, preferences: Preferences) -> SecretStr | None:
+        reference = preferences.key_refs.get(self.scope)
+        if reference is None:
+            return None
+        for name in environment_keys(self.provider):
+            if self._reference("Environment", name) == reference:
+                return SecretStr(os.environ[name])
+        if reference.startswith("Saved:"):
+            for name in self.saved_names():
+                if self._reference("Saved", name) == reference:
+                    return self.load(name)
+        raise ValueError("The selected credential is unavailable.")
 
     def choices(self):
         warning = ""
@@ -76,16 +110,18 @@ class ProviderKeys:
         return choices, warning
 
     def select(self, kind, name):
-        if kind == "Saved":
-            return Credential(self.load(name))
         if kind == "Session":
             return Credential(self.session[name])
-        if kind == "Environment":
-            value = os.environ.get(name)
-            if not value:
+        if kind == "Saved":
+            key = self.load(name)
+        elif kind == "Environment":
+            if name not in environment_keys(self.provider):
                 raise ValueError("That environment key is no longer set.")
-            return Credential(SecretStr(value))
-        return Credential()
+            key = SecretStr(os.environ[name])
+        else:
+            key = None
+        self._remember(kind, name)
+        return Credential(key)
 
     def add(self, name, value, persist):
         if not LABEL.fullmatch(name):
@@ -95,6 +131,7 @@ class ProviderKeys:
         key = SecretStr(value)
         if persist:
             self.save(name, key)
+            self._remember("Saved", name)
         else:
             self.session[name] = key
         return Credential(key)
@@ -111,7 +148,10 @@ class ProviderKeys:
             item = next(vault.search_items({**self.attrs, "name": name}))
             if item.is_locked():
                 item.unlock()
-            return SecretStr(item.get_secret().decode())
+            value = item.get_secret().decode()
+            if not value or not value.isprintable() or value.startswith("os.environ/"):
+                raise ValueError
+            return SecretStr(value)
 
     def save(self, name, key):
         with collection(create=True) as vault:

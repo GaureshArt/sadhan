@@ -7,6 +7,7 @@ from .config import Config, ModelSettings, RunLimits
 
 
 class Preferences(BaseModel, extra="forbid"):
+    key_refs: dict[str, str] = Field(default_factory=dict)
     last_model: str | None = None
     last_effort: str = "default"
     limits: RunLimits = Field(default_factory=RunLimits)
@@ -45,6 +46,17 @@ class Preferences(BaseModel, extra="forbid"):
         prefs.last_effort = effort
         prefs._write()
         return prefs
+
+    @classmethod
+    def save_key_reference(cls, scope: str, reference: str | None):
+        prefs = cls.load()
+        if prefs.key_refs.get(scope) == reference:
+            return
+        if reference is None:
+            del prefs.key_refs[scope]
+        else:
+            prefs.key_refs[scope] = reference
+        prefs._write()
 
     def _write(self):
         path = self.path()

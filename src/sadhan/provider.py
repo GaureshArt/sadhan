@@ -117,6 +117,7 @@ class LiteLLMProvider(Provider):
         self.initial_model = model
         self.initial_base = api_base
         self.api_key: SecretStr | None = None
+        self.credential_error: str | None = None
         self.choose_key = None
         self.catalog = None
         self.modalities: dict[str, ModelIO] = {}
@@ -290,6 +291,8 @@ class LiteLLMProvider(Provider):
     async def chat(
         self, messages: list[Message], tools: list[dict], system_prompt: str | None, on_text_delta: TextCallback | None = None
     ) -> ChatResult:
+        if self.credential_error:
+            raise RuntimeError(self.credential_error)
         self.check_budget()
         wire = self._to_wire(messages=messages, system_prompt=system_prompt)
         kwargs: dict[str, Any] = {"model": self.model, "messages": wire, "stream": True, "max_retries": 0}

@@ -8,6 +8,7 @@ from urllib.request import urlopen
 import litellm
 
 from .compaction import OPENROUTER_BASE, Compactor, openrouter_rows
+from .credentials import ProviderKeys
 from .event import ModelChanged, ModelsListed
 from .modalities import UNKNOWN, ModelIO, catalog_io, router_io
 from .provider import vision_supported
@@ -184,6 +185,8 @@ async def models_command(agent, request):
         if selection is None:
             return
         key = selection.key
+    elif provider.preferences.key_refs:
+        key = await asyncio.to_thread(ProviderKeys(route, base, {}).restore, provider.preferences)
     config = agent.config.model_copy(update={"model": name, "api_base": base, **settings})
     if route in {"ollama", "ollama_chat"}:
         if await asyncio.to_thread(vision_supported, name, base):
@@ -191,6 +194,7 @@ async def models_command(agent, request):
     agent.compactor = await asyncio.to_thread(Compactor, provider, config, agent.bus)
     agent.config = config
     provider.api_key = key
+    provider.credential_error = None
     provider.api_base = base
     provider.model = name
     provider.effort = effort

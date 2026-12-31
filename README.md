@@ -94,7 +94,7 @@ In plain mode, use `/models MODEL [EFFORT]`, `/sessions open ID`, or `/sessions 
 
 Sadhan uses LiteLLM. The initial route is `openrouter/deepseek/deepseek-v4.1-flash-1017`. For OpenRouter, you can set `OPENROUTER_API_KEY` in the launching shell or select a key interactively in `/models`.
 
-After you confirm a selection in `/models`, Sadhan remembers the model and reasoning effort in `~/.sadhan/config.json` across projects and restarts. This file contains no credentials or API bases. Pass `--api-base` again if you use a custom endpoint. Use `--model` or `--effort` to override the selection for one launch. A different model starts with default effort unless you specify one.
+After you confirm a selection in `/models`, Sadhan remembers the model and reasoning effort in `~/.sadhan/config.json` across projects and restarts. This file stores only references for selected keys. It contains no API key values or API bases. Pass `--api-base` again if you use a custom endpoint. Use `--model` or `--effort` to override the selection for one launch. A different model starts with default effort unless you specify one.
 
 ### Find a model
 
@@ -132,6 +132,8 @@ Check the route before selecting a key. For example, `gpt-4o` uses OpenAI and `o
 | **Session / Saved** | Reuse a named key for the selected provider and endpoint. Reusing a name when adding a new key replaces the key in that store. |
 
 To keep a new key after restarting, check **Save in desktop keyring** and click **Save and use key**. From the API key field, press **Tab**, **Space**, then **Enter** to do the same with the keyboard. **Esc** cancels.
+
+Sadhan remembers the last **Saved** or **Environment** selection for each provider and endpoint. On startup it looks up the current value in the desktop keyring or environment. If that selection is unavailable, choose a key in `/models` before sending a request. **Use provider default credentials** clears the remembered choice for that endpoint. Session-only keys expire on exit and leave the previous saved choice unchanged.
 
 If authentication fails, reopen `/models` and choose another key. The next model request checks access. Persistent key storage uses the Linux Secret Service desktop keyring. On a headless machine, use an environment variable or a session-only key.
 
@@ -219,7 +221,7 @@ Desktop clipboard access uses `wl-paste` and `wl-copy` from `wl-clipboard` on Wa
 
 ### Web search and page reading
 
-Open `/models` and search for **TinyFish** or press **Ctrl+T**. You can also enter `/models tinyfish` directly. Choose an existing key or paste a new one in the masked field. You can save it in the desktop keyring and select it again in future sessions. The change takes effect immediately without switching chat models. Choose **Disable web tools for this session** to turn both tools off.
+Open `/models` and search for **TinyFish** or press **Ctrl+T**. You can also enter `/models tinyfish` directly. Choose an existing key or paste a new one in the masked field. A saved TinyFish key is reused on startup when web tools are enabled. The change takes effect immediately without switching chat models. Choose **Disable web tools for this session** to turn both tools off.
 
 For automatic setup, set `TINYFISH_API_KEY` in your shell before launching Sadhan. Without a key, web tools stay disabled silently. The model can then use `web_search` to find results and `web_fetch` to read a public page as Markdown. Try **“Find the official documentation for the failing API and compare it with our usage.”**
 

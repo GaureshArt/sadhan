@@ -5,7 +5,7 @@ import os
 from contextlib import contextmanager
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from tinyfish import AsyncTinyFish, AuthenticationError, RateLimitError
 
 from ..event import WebToolsChanged
@@ -110,8 +110,9 @@ def _install(tools, client, max_chars):
     tools.add(WebFetchTool(client, min(max_chars, FETCH_CHARS)))
 
 
-def register(host: PluginHost) -> None:
-    if key := os.environ.get(API_KEY_ENV, "").strip():
+def register(host: PluginHost, selected: SecretStr | None = None) -> None:
+    key = selected.get_secret_value() if selected else os.environ.get(API_KEY_ENV, "").strip()
+    if key:
         _install(host.tools, AsyncTinyFish(api_key=key, timeout=TIMEOUT), host.config.max_output_chars)
 
 
