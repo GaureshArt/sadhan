@@ -49,6 +49,7 @@ from .mentions import MENTION, PARTIAL_MENTION, format_mention, image_paths, mat
 from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
 from .session_picker import SessionPicker
+from .sessions import export_chat
 from .skills import list_skills, read_skill
 from .terminal import plain
 from .tools.bash import local_bash
@@ -70,6 +71,7 @@ BUILTIN_COMMANDS = {
     "help": "Show commands, shortcuts and examples",
     "clear": "Clear the screen and keep conversation context",
     "copy": "Copy the latest assistant response",
+    "export": "Save chat text to a private Markdown file",
     "exit": "Quit Sadhan",
 }
 
@@ -1043,6 +1045,10 @@ class TerminalUI(App):
                 await self.copy_selection(text=answer)
             else:
                 self.notify("No assistant text to copy yet.")
+            return True
+        if query == "/export":
+            path = await asyncio.to_thread(export_chat, self.root, self.history)
+            self.notice(f"Exported chat to {path.relative_to(self.root)} · Check for private text before sharing.")
             return True
         if query == "/help":
             self.push_screen(Report("Sadhan commands", help_text()))

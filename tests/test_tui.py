@@ -334,3 +334,24 @@ def test_copy_uses_last_answer_after_clear(tmp_path, monkeypatch):
             clipboard.assert_awaited_once_with("answer")
 
     asyncio.run(check())
+
+
+def test_markdown_export_is_private_and_excludes_tool_data(tmp_path):
+    import pytest
+
+    from sadhan.sessions import export_chat
+
+    (tmp_path / ".sadhan").mkdir()
+    request = Message.user("expanded secret")
+    request.original_prompt = "Inspect @main.py"
+    result = Message(role="user", content=[ToolResultBlock(tool_use_id="a", content="secret")])
+    answer = Message(role="assistant", content=[TextBlock(text="Done\n<img src='remote'>")])
+    path = export_chat(tmp_path, [request, result, answer])
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert "Inspect @main.py" in path.read_text() and "secret" not in path.read_text()
+    assert "    <img" in path.read_text()
+    assert export_chat(tmp_path, [request]) != path
+    path.parent.rename(tmp_path / "original")
+    path.parent.symlink_to(tmp_path / "original")
+    with pytest.raises(OSError):
+        export_chat(tmp_path, [request])

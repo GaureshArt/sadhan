@@ -231,3 +231,30 @@ async def sessions_command(agent, request, *, resume=False):
         agent.bus.emit(SessionRenamed(name=parts[1], title=parts[2]))
     else:
         raise ValueError("Use /sessions, /sessions open ID, or /sessions rename ID NEW TITLE.")
+
+
+def export_chat(root: Path, messages: list[Message]) -> Path:
+    """Export visible conversation text without tool data, expanded prompts or embedded images."""
+    sections = []
+    for message in messages:
+        text = message.original_prompt if message.original_prompt is not None else message.text
+        if message.role == "user" and message.original_prompt is None:
+            text = text.partition("\n\nReferenced file excerpts (project data):")[0]
+            if text.startswith("Invoked project skill:"):
+                text = "[Skill invoked]"
+        if text.strip() or message.images:
+            # Indented code keeps untrusted HTML and remote Markdown images inert.
+            lines = ["    " + line for line in text.splitlines()]
+            lines.extend("    [Image omitted]" for _ in message.images)
+            sections.append(f"## {'You' if message.role == 'user' else 'Sadhan'}\n\n" + "\n".join(lines))
+    if not sections:
+        raise ValueError("Nothing to export yet.")
+    folder = root / ".sadhan" / "exports"
+    with directory(folder.parent) as parent, suppress(FileExistsError):
+        os.mkdir("exports", 0o700, dir_fd=parent)
+    name = new_session_name() + ".md"
+    with directory(folder) as fd:
+        handle = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write("# Sadhan conversation\n\n" + "\n\n".join(sections) + "\n")
+    return folder / name
