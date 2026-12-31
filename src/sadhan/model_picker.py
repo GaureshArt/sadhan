@@ -83,7 +83,9 @@ class ModelPicker(ModalScreen[tuple[str, ...] | None]):
         self.efforts = {catalog.active: catalog.effort}
         self.settings = {}
         self.defaults = tuple(str(value or "auto") for value in catalog.defaults)
-        if catalog.context_window or catalog.max_output_tokens or any(catalog.defaults):
+        if catalog.defaults[1] is None:
+            self.settings.update({name: (self.defaults[0], str(output)) for name, output in catalog.saved_outputs.items()})
+        if catalog.active in self.settings or catalog.context_window or catalog.max_output_tokens or any(catalog.defaults):
             self.settings[catalog.active] = (str(catalog.context_window or "auto"), str(catalog.max_output_tokens or "auto"))
         self.groups: dict[str, list[str]] = {}
         self.names: list[str] = []

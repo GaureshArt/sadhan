@@ -15,6 +15,7 @@ from .mentions import file_context, filter_images
 from .messages import Message
 from .models import DEFAULT, LEVELS, models_command
 from .plugins import PluginHost, load_plugins
+from .preferences import Preferences
 from .provider import LiteLLMProvider, vision_supported
 from .sessions import SessionRecorder, latest_session_name, load_messages, sessions_command, validate_id
 from .skills import list_skills, load_skill
@@ -135,7 +136,7 @@ async def amain(
     allow_project_plugins: bool = False,
     prompt: str | None = None,
     plain: bool = False,
-    max_steps: int = 100,
+    max_steps: int | None = None,
     max_tool_calls: int | None = None,
     timeout: float | None = None,
     max_cost: float | None = None,
@@ -143,10 +144,16 @@ async def amain(
     effort: str = DEFAULT,
     max_session_cost: float | None = None,
 ) -> int:
+    try:
+        preferences = Preferences.load()
+    except (OSError, ValueError):
+        raise SystemExit("Sadhan: Cannot read ~/.sadhan/config.json. Check its format and permissions.") from None
+    limits = preferences.limits.model_dump()
+    overrides = dict(max_steps=max_steps, max_tool_calls=max_tool_calls, timeout=timeout, max_cost=max_cost, max_session_cost=max_session_cost)
+    limits.update({key: value for key, value in overrides.items() if value is not None})
     config = Config(
         model=model, api_base=api_base, working_dir=workdir, web_enabled=web, context_window=context_window,
-        max_session_cost=max_session_cost,
-        max_steps=max_steps, max_tool_calls=max_tool_calls, timeout=timeout, max_cost=max_cost, max_output_tokens=max_output_tokens,
+        **limits, **preferences.for_model(model, max_output_tokens),
     )
     session_dir = workdir / ".sadhan" / "sessions"
 
@@ -195,7 +202,9 @@ async def amain(
         notify(f"{'Resumed' if resume else 'Continued'} {name} ({len(history)} messages)")
     provider = LiteLLMProvider(config.model, config.api_base)
     provider.effort = effort
-    provider.token_defaults = (config.context_window, config.max_output_tokens)
+    provider.preferences = preferences
+    provider.temperature = config.temperature
+    provider.token_defaults = (config.context_window, max_output_tokens)
     provider.max_output_tokens = config.max_output_tokens
     if model.startswith(("ollama/", "ollama_chat/")):
         await asyncio.to_thread(vision_supported, model, provider.api_base)
@@ -238,7 +247,7 @@ def main() -> int:
     parser.add_argument("--context-window", type=int, help="override the context size used for compaction")
     parser.add_argument("--effort", choices=(DEFAULT, *LEVELS), default=DEFAULT, help="reasoning effort for models supporting it")
     parser.add_argument("--max-output-tokens", type=int, help="maximum generated tokens per model request")
-    parser.add_argument("--max-steps", "--max-iterations", type=int, default=100, help="iterations per prompt including retries (default: 100)")
+    parser.add_argument("--max-steps", "--max-iterations", type=int, help="iterations per prompt including retries (default: 100)")
     parser.add_argument("--max-tool-calls", type=int, help="maximum tool calls per prompt")
     parser.add_argument("--timeout", type=float, help="wall-clock seconds per agent run")
     parser.add_argument("--max-cost", type=float, help="stop further model requests at this USD cost per prompt")

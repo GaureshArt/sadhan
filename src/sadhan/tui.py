@@ -771,13 +771,14 @@ class TerminalUI(App):
         if selection:
             self.run_selection("/models " + " ".join(selection))
 
-    def apply_config(self, config):
-        if config is not None:
+    def apply_config(self, selection):
+        if selection is not None:
+            config, self.provider.preferences = selection
             self.agent.config = config
             self.provider.max_output_tokens = config.max_output_tokens
             self.provider.temperature = config.temperature
             self.cost = ""
-            self.notice("Configuration updated for the next prompt.")
+            self.notice("Configuration saved to ~/.sadhan/config.json.")
         self.input_box.focus()
 
     def run_selection(self, command):

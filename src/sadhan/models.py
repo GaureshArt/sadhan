@@ -157,6 +157,7 @@ async def models_command(agent, request):
     models, source = provider.catalog
     if not request:
         agent.bus.emit(ModelsListed(
+            saved_outputs={name: pref.max_output_tokens for name, pref in provider.preferences.models.items() if pref.max_output_tokens},
             modalities=provider.modalities,
             models=models, active=provider.model, effort=provider.effort, source=source, web_enabled=agent.config.web_enabled,
             context_window=agent.config.context_window, max_output_tokens=agent.config.max_output_tokens, defaults=provider.token_defaults,
@@ -169,11 +170,10 @@ async def models_command(agent, request):
         raise ValueError("Use /models to choose a listed model and effort.")
     settings = {}
     if name != provider.model:
-        settings["temperature"] = None
+        settings.update(provider.preferences.for_model(name, provider.token_defaults[1]))
+        settings["context_window"] = provider.token_defaults[0]
     if len(parts) == 4:
         settings.update(context_window=token_setting(parts[2]), max_output_tokens=token_setting(parts[3]))
-    elif name != provider.model:
-        settings.update(context_window=provider.token_defaults[0], max_output_tokens=provider.token_defaults[1])
     route = model_provider(name)
     base = provider.initial_base
     if base and route != model_provider(provider.initial_model):

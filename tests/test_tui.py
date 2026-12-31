@@ -206,16 +206,18 @@ def test_terminal_requests_normal_printable_input_and_keeps_shortcuts(tmp_path, 
     asyncio.run(check())
 
 
-def test_config_validates_before_applying_and_can_clear_overrides(tmp_path):
+def test_config_validates_before_applying_and_can_clear_overrides(tmp_path, monkeypatch):
     from textual.widgets import Input
 
     from sadhan.agent import Agent
     from sadhan.config import Config
     from sadhan.config_picker import ConfigPicker
+    from sadhan.preferences import Preferences
     from sadhan.provider import LiteLLMProvider
 
     app = TerminalUI(tmp_path, "test/model")
     app.history = []
+    monkeypatch.setenv("HOME", str(tmp_path))
     app.provider = LiteLLMProvider("test/model")
     app.agent = Agent(config=Config(model="test/model"), provider=app.provider, tools={}, hooks=[])
 
@@ -245,11 +247,41 @@ def test_config_validates_before_applying_and_can_clear_overrides(tmp_path):
             app.screen.query_one("#temperature", Input).value = ""
             await pilot.press("escape")
             assert app.provider.temperature == 0
+            saved = Preferences.load()
+            assert saved.limits.max_session_cost == 0.25
+            assert saved.limits.max_cost == 0.05
+            assert saved.for_model("test/model") == {"temperature": 0, "max_output_tokens": 4096}
+            assert saved.for_model("test/model", 8192)["max_output_tokens"] == 8192
+            assert saved.for_model("other")["temperature"] is None
             await pilot.press(*"/config", "enter")
             await pilot.pause()
             app.screen.query_one("#temperature", Input).value = ""
             await pilot.press("enter")
             await pilot.pause()
             assert app.provider.temperature is None
+            assert Preferences.load().for_model("test/model")["temperature"] is None
 
     asyncio.run(check())
+
+
+def test_saved_config_startup_and_cli_overrides(tmp_path, monkeypatch):
+    from sadhan import __main__ as cli
+    from sadhan.config import Config
+    from sadhan.preferences import Preferences
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    Preferences.save(Config(model="test/model", temperature=0, max_output_tokens=8192, max_steps=70, max_cost=0.2, api_base="secret"))
+    Preferences.save(Config(model="other", temperature=1, max_steps=35, max_cost=0.1))
+    assert "secret" not in Preferences.path().read_text()
+    assert Preferences.path().stat().st_mode & 0o777 == 0o600
+
+    async def inspect(agent, prompt):
+        assert agent.config.max_steps == 35
+        assert agent.config.max_cost == 0.05
+        assert agent.provider.temperature == 0
+        assert agent.provider.max_output_tokens == 8192
+        return 0
+
+    monkeypatch.setattr(cli, "run_prompt", inspect)
+    monkeypatch.setattr(cli, "Compactor", lambda *_: None)
+    assert asyncio.run(cli.amain("test/model", None, tmp_path, None, prompt="check", max_cost=0.05, web=False)) == 0

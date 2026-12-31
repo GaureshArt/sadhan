@@ -18,6 +18,7 @@ from .event import CostReported
 from .images import MAX_IMAGES, ImageBlock
 from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Block, Message, TextBlock, ToolResultBlock, ToolUseBlock
 from .modalities import ModelIO
+from .preferences import Preferences
 
 litellm.suppress_debug_info = True
 
@@ -108,6 +109,7 @@ class Provider:
 class LiteLLMProvider(Provider):
     def __init__(self, model: str, api_base: str | None = None) -> None:
         self.reset_budget(None)
+        self.preferences = Preferences()
         self.temperature: float | None = None
         self.max_output_tokens: int | None = None
         self.token_defaults: tuple[int | None, int | None] | None = None

@@ -140,9 +140,9 @@ If authentication fails, reopen `/models` and choose another key. The next model
 | `--context-window` | Capacity used to decide when to summarize older conversation turns | Detect from model metadata |
 | `--max-output-tokens` | Maximum tokens the model can generate in a single response | Provider default |
 
-Open `/config` to change settings for the next prompt. For models that require an explicit output limit, try **4096** within the model’s allowance. Leave temperature blank for provider defaults, especially on reasoning models. Press **Enter** to apply or **Esc** to cancel. Model switches clear temperature. Run limits stay in effect until changed or Sadhan exits.
+Open `/config` to change settings for the next prompt. For models that require an explicit output limit, try **4096** within the model’s allowance. Leave temperature blank for provider defaults, especially on reasoning models. Press **Enter** to apply or **Esc** to cancel. Sadhan saves these preferences in `~/.sadhan/config.json`. Temperature and output tokens are specific to each model. Run limits and budgets apply across projects. Explicit command-line flags override saved values for that launch. Saving again persists the displayed values.
 
-Use **F2** to override these settings for a model. Leave a field blank for automatic behavior. Switching models restores the startup defaults unless you provide new values. In plain mode, `/models openrouter/z-ai/glm-5.3-flash default auto 16384` keeps automatic context detection and requests up to 16,384 output tokens. Use `auto auto` to clear both overrides.
+Use **F2** to override these settings for a model. Leave a field blank for automatic behavior. Switching models restores the selected model’s saved output limit unless overridden by a launch flag or F2. In plain mode, `/models openrouter/z-ai/glm-5.3-flash default auto 16384` keeps automatic context detection and requests up to 16,384 output tokens. Use `auto auto` to clear both overrides.
 
 ### Reasoning across tool calls
 

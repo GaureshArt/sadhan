@@ -99,6 +99,7 @@ class ModelsListed(Event):
     source: str
     context_window: int | None = None
     max_output_tokens: int | None = None
+    saved_outputs: dict[str, int] = Field(default_factory=dict)
     defaults: tuple[int | None, int | None] = (None, None)
     web_enabled: bool = True
 

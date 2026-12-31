@@ -40,17 +40,25 @@ the underlying cause beyond the reported example. Summarize the result, checks a
 remaining verification gaps."""
 
 
-class Config(BaseModel):
-    """Fixed configuration of agent"""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    model: str | None = None
-    api_base: str | None = None
+class RunLimits(BaseModel, frozen=True, extra="forbid"):
     max_steps: int = Field(100, gt=0)
     max_tool_calls: int | None = Field(None, gt=0)
     timeout: float | None = Field(None, gt=0, allow_inf_nan=False)
     max_cost: float | None = Field(None, gt=0, allow_inf_nan=False)
     max_session_cost: float | None = Field(None, gt=0, allow_inf_nan=False)
+
+
+class ModelSettings(BaseModel, frozen=True, extra="forbid"):
+    temperature: float | None = Field(None, ge=0, le=2, allow_inf_nan=False)
+    max_output_tokens: int | None = Field(None, gt=0)
+
+
+class Config(RunLimits, ModelSettings):
+    """Fixed configuration of agent"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    model: str | None = None
+    api_base: str | None = None
     max_consecutive_errors: int = Field(5, gt=0)
     web_enabled: bool = True
     working_dir: Path = Field(default_factory=Path.cwd)
@@ -58,6 +66,4 @@ class Config(BaseModel):
     max_output_chars: int = Field(10_000, gt=1000)
     system_prompt: str | None = system_prompt
     context_window: int | None = Field(None, gt=0)
-    temperature: float | None = Field(None, ge=0, le=2, allow_inf_nan=False)
-    max_output_tokens: int | None = Field(None, gt=0)
     compact_at: float = Field(0.8, gt=0, le=1)
