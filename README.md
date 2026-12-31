@@ -63,6 +63,16 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 
 | Command | What you can do |
 | --- | --- |
+| `/help` | Browse commands, keyboard shortcuts and examples. Use PgUp/PgDn to scroll and Esc to close. |
+| `/new` | Start a new conversation with fresh context, Bash state, usage counters and session budget. Keep your selected model and preferences. |
+| `/clear` | Clear the visible chat. Keep the model context, prompt history, spending and saved transcript. |
+| `/copy` | Copy the most recent assistant text, even after clearing the screen. |
+| `/export` | Write conversation text to a new Markdown file in `.sadhan/exports/`. |
+| `/stats` | Review the current session’s runs, steps, tool calls, failures, model time, token usage and spending. |
+| `/compact` | Ask the current model to summarize older turns while keeping the most recent turn intact. |
+| `/init` | Preview project instructions and confirm creation of `AGENTS.md` in the project root. |
+| `/diff` | Inspect the last turn’s file tool changes, grouped by path. |
+| `/undo` | Review and confirm restoration of files edited or created by the last turn’s file tools. |
 | `/config` | Set output tokens, temperature, step and tool limits, timeout and run/session budgets in the TUI. |
 | `/models` | Choose a model, reasoning effort, token limits and credentials. |
 | `/sessions` | Filter sessions in this project by title or ID. Enter opens a session. F2 renames it. |
@@ -71,6 +81,24 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 | `/skills` | Browse project skills, preview their instructions or description, and insert a skill into the prompt. |
 | `/review Focus on error handling` | Invoke a project skill named `review` with an optional request. |
 | `/exit` | Quit Sadhan. Ctrl+D also exits the terminal UI. |
+
+### Review and undo changes
+
+In the TUI, use `/diff` after a task to see what changed. Open `/undo` to review which files will be restored or deleted. Press **y** to proceed or **n** or **Esc** to cancel.
+
+- The checkpoint covers the latest agent turn’s built-in `edit_file` and `write_file` calls. Sadhan keeps the original text in memory, including pre-existing uncommitted edits. It removes files created by those tools when you confirm undo.
+- Bash, plugins and other external changes are outside the checkpoint. Use `!git status --short` and `!git diff` to inspect your working tree separately. Undo leaves Git history, the index, conversation and charges intact.
+- Starting another turn, switching conversations or quitting discards the checkpoint. Large previews can be shortened. If the checkpoint exceeds 8,388,608 characters or files change between edits, Sadhan disables undo for that checkpoint.
+- Sadhan checks all tracked paths before restoring them and checks each again before writing. A conflict during the initial check leaves every file alone. If a later write fails, Sadhan reports how many files it already restored.
+
+### Manage context and sessions
+
+These commands are available at the idle TUI prompt. Built-in command names are reserved for Sadhan. Use a different name for conflicting project skills.
+
+- **`/init`** inspects common directories, manifests and lockfiles locally. It runs no project scripts and never replaces an existing `AGENTS.md`. Review the draft before confirming. Mention `@AGENTS.md` in a prompt to include the instructions.
+- **`/compact`** asks for confirmation before a potentially billable summary request. Run and session limits apply. Short conversations, failed summaries and summaries that would increase context leave the original messages in place. Compaction affects active context only. Resuming reloads the saved transcript.
+- **`/stats`** includes reported model usage for retries and summaries. Cache and reasoning counts show how many responses supplied those details. Older sessions can have partial statistics. Run time measures agent turns, while model response time includes separate manual summaries.
+- **`/export`** creates a private text-only Markdown file with a unique name. It includes the conversation even after `/clear` or `/compact`. Tool output, embedded images and automatically expanded file excerpts are omitted. Prompts and replies may still contain sensitive information. Review the file before sharing.
 
 ### Run a local Bash command
 
@@ -174,7 +202,7 @@ For a remote Ollama server, add `--api-base http://HOST:11434`. To enable contex
 File-change rows show the project-relative path and line counts. Green `+` lines show additions and red `-` lines show removals. Small changes open automatically as you work. Expand larger edits or changes in a resumed conversation to inspect the preview.
 
 - **File mentions.** Type `@src/main.py` or `@"docs/my notes.md"` to include a file in your prompt. Type `@` to browse the project, then type part of a filename to search subdirectories. Use ↑/↓ to highlight a result and Enter, Tab, → or a click to insert it. Select a directory to browse inside it. Click a file or image label in a sent prompt to copy its project path in terminals that allow clipboard access. Esc dismisses the list. You can also type the full path directly. Each prompt can mention up to five files. The first page of each file becomes part of the provider request and the saved conversation.
-- **Sessions.** Transcripts live in `.sadhan/sessions/` under the selected project. The first prompt supplies the default title, and manual renames take precedence. Resume restores the conversation history. A new Sadhan process starts a fresh Bash shell. If a transcript write fails, Sadhan keeps the conversation open and displays a persistent warning. Copy any unsaved messages before switching sessions or quitting.
+- **Sessions.** Transcripts live in `.sadhan/sessions/` under the selected project. The first prompt supplies the default title, and manual renames take precedence. Resume restores the conversation history. A new Sadhan process starts a fresh Bash shell. If a transcript write fails, Sadhan keeps the conversation open and displays a persistent warning. Export or copy unsaved messages before quitting. Session switching is blocked while saving has failed.
 - **Context window.** The terminal shows estimated usage and capacity when available. Sadhan checks model metadata, including OpenRouter’s catalog for missing route limits. At 80% estimated usage by default, it attempts to summarize earlier turns while keeping recent messages. Use `--context-window 32768`, for example, to match a custom deployment or supply a missing limit.
 
 ### Steer a running task
