@@ -25,6 +25,7 @@ from .skills import list_skills, load_skill
 from .terminal import BUILTIN_COMMANDS, plain
 from .tools.bash import BashTool, local_bash
 from .tools.checklist import UpdateTasks
+from .tools.diagnose import Diagnostics
 from .tools.files import register as register_files
 from .tools.skills import register as register_skills
 from .tools.web import register as register_web
@@ -187,6 +188,7 @@ async def amain(
         host.add_tool(UpdateTasks())
     if files:
         register_files(host)
+        host.add_tool(Diagnostics(workdir))
     if web:
         try:
             web_keys = ProviderKeys("tinyfish", None, {})

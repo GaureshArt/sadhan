@@ -21,6 +21,7 @@ test the leading hypothesis with a small reversible edit. Prefer read_file and e
 Consult history, external implementations or other package versions only when needed to
 answer a specific question the current checkout leaves unresolved.
 
+When diagnostics is available, batch syntax checks after related edits rather than checking each write.
 Add focused regression coverage where appropriate. If an existing test fails after an edit,
 investigate the edit first. Change an existing test only when independent evidence, such as
 an explicit requirement or documented contract, shows the test is wrong. Explain that evidence.
