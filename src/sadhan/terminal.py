@@ -6,6 +6,7 @@ def plain(value: str) -> str:
 
 
 BUILTIN_COMMANDS = {
+    "retry": "Continue a failed run from its recorded results",
     "context": "See estimated token usage by context source",
     "doctor": "Check local setup without contacting providers",
     "tasks": "Inspect the latest model-reported task checklist",

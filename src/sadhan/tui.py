@@ -1079,6 +1079,18 @@ class TerminalUI(App):
             body = await asyncio.to_thread(context_report, self.agent)
             self.push_screen(Report("Context breakdown", body))
             return True
+        if query == "/retry":
+            if self.agent.state.status != "error" or not self.agent.retryable:
+                raise ValueError("No failed run available to retry.")
+            if await self.push_screen_wait(ConfirmReport(
+                "Continue failed request?",
+                "Start a new run using existing results and current settings. Run limits restart. Session charges remain. "
+                "The model can request more tools. Check for partial changes first.",
+            )):
+                self.active_task = asyncio.current_task()
+                self.notice("Continuing failed request…")
+                await self.agent.retry()
+            return True
         if query == "/clear":
             await self.log_view.remove_children()
             self.tools.clear()

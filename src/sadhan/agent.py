@@ -102,6 +102,7 @@ class Agent:
         self._is_step_tool_failed = False
         self.compactor = compactor
         self.planning = False
+        self.retryable = False
         self.project_chars = 0
         self._session_costs: dict[str, CostReported] = {}
         self._steering: deque[Message] | None = None
@@ -415,6 +416,7 @@ class Agent:
     async def run(self, user_query: str, *, original_prompt: str | None = None, images: tuple[ImageBlock, ...] = ()):
         if self._steering is not None:
             raise RuntimeError("An agent run is already active.")
+        self.retryable = False
         self.state.status = "running"
         self.state.step = 0
         self.state.reset_error()
@@ -443,12 +445,23 @@ class Agent:
             self.bus.emit(RunFinished(status="cancelled"))
             raise
         finally:
+            self.retryable = self.state.status == "error"
+            self.retry_plan = self.planning
             self._steering = None
             self._project = None
             if cost := self._cost_status():
                 self._session_costs[self._session_id] = self.session_cost(cost)
             if isinstance(self.provider, LiteLLMProvider):
                 self.provider.clear_continuation()
+
+    async def retry(self):
+        if not self.retryable or self.state.status != "error" or self.planning != self.retry_plan:
+            raise ValueError("Retry requires a failed run in the same mode and session.")
+        return await self.run(
+            "Continue the interrupted request from the recorded results. Check for partial effects before retrying. "
+            "Do not repeat completed actions or bypass denials.",
+            original_prompt="/retry",
+        )
 
     def _stop(self, message: str):
         self.state.status = "error"
