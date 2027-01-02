@@ -1039,6 +1039,12 @@ class TerminalUI(App):
             self.active_task.cancel()
 
     async def local_command(self, query):
+        if query == "/plan":
+            self.agent.planning = not self.agent.planning
+            suffix = "   ·   PLAN" if self.agent.planning else ""
+            self.header.update(plain(f"◆  sadhan   ·   {self.root}{suffix}"))
+            self.notice("Plan mode · Only read_file is available to the agent. Use /plan to exit." if suffix else "Plan mode off.")
+            return True
         if query == "/clear":
             await self.log_view.remove_children()
             self.tools.clear()

@@ -26,6 +26,7 @@ from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Message, TextB
 from .progress import RunProgress
 from .provider import LiteLLMProvider
 from .state import State
+from .tools.files import ReadFile
 
 MAX_PENDING = 8
 MAX_PENDING_CHARS = 16_000
@@ -100,9 +101,25 @@ class Agent:
         self.hooks = hooks
         self._is_step_tool_failed = False
         self.compactor = compactor
+        self.planning = False
         self._session_costs: dict[str, CostReported] = {}
         self._steering: deque[Message] | None = None
         self._project: Message | None = None
+
+    def schemas(self):
+        if not self.planning:
+            return self.tools.schemas()
+        reader = self.tools.get("read_file")
+        return [reader.to_schema()] if type(reader) is ReadFile else []
+
+    def system_prompt(self):
+        prompt = self.config.system_prompt
+        if self.planning:
+            return (prompt or "") + (
+                "\nPlan mode. Only inspect files. Return a proposed checklist of changes, risks and verification steps. "
+                "Wait for the user to exit plan mode before implementation."
+            )
+        return prompt
 
     def steer(self, query: str, *, images: tuple[ImageBlock, ...] = ()) -> bool:
         """Queue input synchronously on the running agent's event loop."""
@@ -145,7 +162,7 @@ class Agent:
             if self.compactor:
                 messages = self.state.messages
                 fresh = await self.compactor.maybe_compact(
-                    [*messages, *prepared] if prepared else messages, self.tools.schemas(), project=self._project
+                    [*messages, *prepared] if prepared else messages, self.schemas(), project=self._project
                 )
                 if fresh is not None:
                     # Compaction preserves the suffix from the last assistant onward.
@@ -218,8 +235,8 @@ class Agent:
         try:
             chat_result = await self.provider.chat(
                 messages=messages,
-                tools=self.tools.schemas(),
-                system_prompt=self.config.system_prompt,
+                tools=self.schemas(),
+                system_prompt=self.system_prompt(),
                 on_text_delta=on_delta,
             )
         except asyncio.CancelledError:
@@ -300,7 +317,9 @@ class Agent:
             self.bus.emit(ToolStarted(call=call))
 
             tool = self.tools.get(call.name)
-            if tool is None:
+            if self.planning and (call.name != "read_file" or type(tool) is not ReadFile):
+                tool_result = ToolResultBlock(tool_use_id=call.id, content="[BLOCKED] Plan mode permits only read_file.", is_error=True)
+            elif tool is None:
                 available = ", ".join(self.tools.names()) or "none"
                 tool_result = ToolResultBlock(
                     tool_use_id=call.id,
@@ -380,7 +399,7 @@ class Agent:
             raise ValueError(error)
         try:
             async with asyncio.timeout(self.config.timeout):
-                fresh = await self.compactor.maybe_compact(self.state.messages, self.tools.schemas(), manual=True)
+                fresh = await self.compactor.maybe_compact(self.state.messages, self.schemas(), manual=True)
             if fresh is None:
                 return False
             self.state.messages = fresh

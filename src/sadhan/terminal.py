@@ -6,6 +6,7 @@ def plain(value: str) -> str:
 
 
 BUILTIN_COMMANDS = {
+    "plan": "Toggle read-only planning for agent requests",
     "models": "Choose a model and reasoning effort",
     "config": "Set tokens, temperature, run limits and session budget",
     "sessions": "Open or rename a saved session",
