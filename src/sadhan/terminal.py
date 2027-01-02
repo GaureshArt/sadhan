@@ -6,6 +6,7 @@ def plain(value: str) -> str:
 
 
 BUILTIN_COMMANDS = {
+    "doctor": "Check local setup without contacting providers",
     "tasks": "Inspect the latest model-reported task checklist",
     "plan": "Toggle read-only planning for agent requests",
     "models": "Choose a model and reasoning effort",

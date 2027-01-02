@@ -20,6 +20,7 @@ from .agent import STEERING_SKIP
 from .changes import TurnChanges
 from .clipboard import load_clipboard_images, read_clipboard, write_clipboard
 from .config_picker import ConfigPicker
+from .diagnostics import doctor
 from .event import (
     ContextCompacted,
     CostReported,
@@ -1070,6 +1071,9 @@ class TerminalUI(App):
             return True
         if query == "/tasks":
             self.push_screen(Report("Task checklist", self.tasks or "No checklist for this run."))
+            return True
+        if query == "/doctor":
+            self.push_screen(Report("Setup diagnostics", plain(doctor(self.agent))))
             return True
         if query == "/clear":
             await self.log_view.remove_children()
