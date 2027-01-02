@@ -19,6 +19,7 @@ from textual.widgets import Collapsible, Link, OptionList, Static, TextArea
 
 from .agent import STEERING_SKIP
 from .changes import TurnChanges
+from .checkpoints import Checkpoints
 from .clipboard import load_clipboard_images, read_clipboard, write_clipboard
 from .config_picker import ConfigPicker
 from .diagnostics import context_report, doctor
@@ -409,6 +410,7 @@ class TerminalUI(App):
         self.prompts: deque[str] = deque(maxlen=100)
         self.tasks = ""
         self.changes = TurnChanges()
+        self.save_turn = False
         self.history = []
         self.history_offset = 0
         self.draft = ""
@@ -785,6 +787,7 @@ class TerminalUI(App):
             self.reply_text = ""
         elif isinstance(event, StepStarted):
             if event.step == 1:
+                self.save_turn = True
                 self.run_started = monotonic()
                 self.tasks = ""
                 self.checklist.display = False
@@ -1073,6 +1076,12 @@ class TerminalUI(App):
         if self.active_task and not self.active_task.cancelling():
             self.active_task.cancel()
 
+    def checkpoint_store(self):
+        recorder = getattr(getattr(self, "agent", None), "recorder", None)
+        if recorder and self.file_mentions_enabled:
+            return Checkpoints(self.root, recorder.name)
+        return None
+
     async def local_command(self, query):
         if query == "/plan":
             self.agent.planning = not self.agent.planning
@@ -1165,22 +1174,40 @@ class TerminalUI(App):
                 await asyncio.to_thread(create_instructions, self.root, draft)
                 self.notice("Created AGENTS.md. Sadhan loads it automatically unless you use --no-files.")
             return True
-        if query == "/diff":
-            body = await asyncio.to_thread(self.changes.preview)
-            self.push_screen(Report("Last turn · File tool changes", body))
-            return True
-        if query == "/undo":
-            prompt = self.changes.undo_prompt()
+        command, _, arg = query.partition(" ")
+        if command in {"/diff", "/undo", "/checkpoints"}:
+            store = self.checkpoint_store()
+            memory = self.changes.files or self.changes.problem
+            turns = await asyncio.to_thread(store.load) if store and not memory else []
+            if not turns:
+                turns = [self.changes]
+            if command == "/checkpoints":
+                rows = [f"{i}  {len(t.files)} files · {next(iter(t.files))!r}" for i, t in enumerate(turns, 1) if t.files]
+                self.push_screen(Report("Latest first · /diff N to preview · /undo to revert latest", "\n".join(rows) or "No checkpoints."))
+                return True
+            if command == "/diff":
+                if arg and arg not in {str(i + 1) for i in range(len(turns))}:
+                    raise ValueError("Choose a number from /checkpoints.")
+                index = int(arg or 1)
+                body = await asyncio.to_thread(turns[index - 1].preview)
+                self.push_screen(Report(f"Checkpoint {index} · File tool changes", body))
+                return True
+            if arg:
+                raise ValueError("Use /undo without arguments to revert the latest checkpoint.")
+            turn = turns[0]
+            prompt = turn.undo_prompt()
             if await self.push_screen_wait(ConfirmReport("Undo file changes?", prompt)):
-                count = len(self.changes.files)
+                count = len(turn.files)
                 try:
-                    await asyncio.to_thread(self.changes.undo, self.root)
+                    await asyncio.to_thread(turn.undo, self.root, turns[1:])
                 finally:
-                    reverted = count - len(self.changes.files)
+                    reverted = count - len(turn.files)
                     if reverted:
                         note = f"[Local undo] Reverted {reverted} of {count} file tool changes. Recheck files before further edits."
                         self.agent._commit(ChatMessage.user(note), "/undo")
                         self.notice(note)
+                        if store and not memory:
+                            await asyncio.to_thread(store.save, turns if turn.files else turns[1:])
             return True
         if query == "/help":
             self.push_screen(Report("Sadhan commands", help_text()))
@@ -1222,6 +1249,16 @@ class TerminalUI(App):
             self.line(f"×  {exc}", "failed")
         finally:
             self.active_task = None
+            if self.save_turn:
+                self.save_turn = False
+                store = self.checkpoint_store()
+                if store and self.changes.files and not self.changes.problem:
+                    try:
+                        await asyncio.to_thread(store.push, self.changes)
+                    except (OSError, ValueError):
+                        self.notice("Could not persist this checkpoint. Review /diff before continuing.")
+                    else:
+                        self.changes.reset()
             self.running_bash = False
             self.busy = False
             self.status.update("")

@@ -6,6 +6,7 @@ def plain(value: str) -> str:
 
 
 BUILTIN_COMMANDS = {
+    "checkpoints": "List saved edit turns · /diff N previews a checkpoint",
     "fork": "Branch chat after latest answer or /fork N · /fork list",
     "notify": "Toggle completion alerts and the terminal bell for long runs",
     "retry": "Continue a failed run from its recorded results",
@@ -27,7 +28,7 @@ BUILTIN_COMMANDS = {
     "stats": "Show session usage, performance and spending",
     "compact": "Summarize older turns in the active context",
     "init": "Preview and create project instructions in AGENTS.md",
-    "diff": "Review the last turn’s file tool changes",
-    "undo": "Confirm rollback of the last turn’s file tool changes",
+    "diff": "Review the latest file tool checkpoint",
+    "undo": "Confirm rollback of the latest file tool checkpoint",
     "exit": "Quit Sadhan",
 }

@@ -1,4 +1,4 @@
-"""One in-memory checkpoint for the active TUI turn."""
+"""One checkpoint for a TUI turn."""
 
 import os
 from dataclasses import dataclass
@@ -18,6 +18,7 @@ class Change:
     before: str | None
     after: str
     stamp: tuple[int, ...]
+    prior: tuple[int, ...] | None = None
 
 
 class TurnChanges:
@@ -50,7 +51,8 @@ class TurnChanges:
             self.size -= len(before) + len(after)
             self.files.pop(path, None)
         else:
-            self.files[path] = Change(before, after, version(current))
+            prior = previous.prior if previous else version(original) if original else None
+            self.files[path] = Change(before, after, version(current), prior)
 
     def undo_prompt(self):
         if self.problem:
@@ -60,7 +62,7 @@ class TurnChanges:
         paths = [f"{'Delete' if change.before is None else 'Restore'}  {path!r}" for path, change in self.files.items()]
         return "Bash and plugin changes, chat history and charges will remain.\n\n" + "\n".join(paths)
 
-    def undo(self, root):
+    def undo(self, root, older=()):
         self.undo_prompt()
         total = len(self.files)
         # Check every path before modifying any. Recheck each file immediately before restoring it.
@@ -79,6 +81,11 @@ class TurnChanges:
                             os.unlink(name, dir_fd=directory)
                         else:
                             save_text(directory, name, change.before, info)
+                            for turn in older:
+                                if prior := turn.files.get(path):
+                                    if prior.stamp == change.prior and prior.after == change.before:
+                                        prior.stamp = version(os.stat(name, dir_fd=directory, follow_symlinks=False))
+                                    break
                         del self.files[path]
                 except (OSError, ValueError) as exc:
                     reason = exc.strerror if isinstance(exc, OSError) else str(exc)
