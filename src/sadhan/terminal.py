@@ -6,6 +6,7 @@ def plain(value: str) -> str:
 
 
 BUILTIN_COMMANDS = {
+    "notify": "Toggle completion alerts and the terminal bell for long runs",
     "retry": "Continue a failed run from its recorded results",
     "context": "See estimated token usage by context source",
     "doctor": "Check local setup without contacting providers",

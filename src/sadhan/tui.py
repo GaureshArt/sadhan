@@ -5,6 +5,7 @@ from difflib import unified_diff
 from functools import partial
 from itertools import count
 from pathlib import Path
+from time import monotonic
 
 from rich.markup import escape
 from rich.text import Text
@@ -414,6 +415,8 @@ class TerminalUI(App):
         self.busy = False
         self.activity = ""
         self.frame = 0
+        self.alerts = True
+        self.run_started = None
         self.context = self.cost = ""
         self.commands = {}
         self.command_matches = []
@@ -782,6 +785,7 @@ class TerminalUI(App):
             self.reply_text = ""
         elif isinstance(event, StepStarted):
             if event.step == 1:
+                self.run_started = monotonic()
                 self.tasks = ""
                 self.checklist.display = False
                 self.changes.reset()
@@ -809,8 +813,15 @@ class TerminalUI(App):
             self.notice(event.reason)
         elif isinstance(event, ErrorOccurred):
             self.line("×  " + event.error, "failed")
-        elif isinstance(event, RunFinished) and event.status == "error":
-            self.notice(f"Run {event.status}")
+        elif isinstance(event, RunFinished):
+            started, self.run_started = self.run_started, None
+            if event.status == "error":
+                self.notice("Run error")
+            if self.alerts and started is not None and event.status in {"done", "error"}:
+                elapsed = monotonic() - started
+                if elapsed >= 10:
+                    self.notify(f"Run {event.status} · {elapsed:.0f}s", severity="error" if event.status == "error" else "information")
+                    self.bell()
         elif isinstance(event, SkillInvoked):
             self.notice(f"/{event.name} loaded")
         elif isinstance(event, SkillsListed):
@@ -1090,6 +1101,10 @@ class TerminalUI(App):
                 self.active_task = asyncio.current_task()
                 self.notice("Continuing failed request…")
                 await self.agent.retry()
+            return True
+        if query == "/notify":
+            self.alerts = not self.alerts
+            self.notice("Completion alerts on for runs of 10 seconds or more." if self.alerts else "Completion alerts off.")
             return True
         if query == "/clear":
             await self.log_view.remove_children()
