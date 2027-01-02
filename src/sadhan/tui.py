@@ -47,6 +47,7 @@ from .event import (
     ToolStarted,
     WebToolsChanged,
 )
+from .git_ui import git_report
 from .images import IMAGE_COLOR, MAX_IMAGES, SUFFIXES, ImageBlock, data_bytes, preview
 from .key_picker import KeyPicker
 from .mentions import MENTION, PARTIAL_MENTION, format_mention, image_paths, matching_paths
@@ -1132,6 +1133,9 @@ class TerminalUI(App):
             )):
                 name = await asyncio.to_thread(fork_session, self.agent.recorder, self.history, answers[number - 1])
                 await start_session(self.agent, name)
+            return True
+        if query == "/git":
+            self.push_screen(Report("Git · working tree", await git_report(self.root)))
             return True
         if query == "/clear":
             await self.log_view.remove_children()

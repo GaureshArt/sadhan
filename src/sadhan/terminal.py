@@ -6,6 +6,7 @@ def plain(value: str) -> str:
 
 
 BUILTIN_COMMANDS = {
+    "git": "Review local status, change summaries and recent commits",
     "checkpoints": "List saved edit turns · /diff N previews a checkpoint",
     "fork": "Branch chat after latest answer or /fork N · /fork list",
     "notify": "Toggle completion alerts and the terminal bell for long runs",
