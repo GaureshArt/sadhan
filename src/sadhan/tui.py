@@ -56,6 +56,7 @@ from .sessions import export_chat, start_session
 from .skills import list_skills, read_skill
 from .terminal import BUILTIN_COMMANDS, plain
 from .tools.bash import local_bash
+from .tools.checklist import UpdateTasks
 from .tools.files import EditFile, WriteFile
 
 WORDMARK = """                  █  █
@@ -404,6 +405,7 @@ class TerminalUI(App):
         self.image_numbers = count(1)
         self.pending_images: list[tuple[ImageBlock, ...]] = []
         self.prompts: deque[str] = deque(maxlen=100)
+        self.tasks = ""
         self.changes = TurnChanges()
         self.history = []
         self.history_offset = 0
@@ -424,6 +426,8 @@ class TerminalUI(App):
 
     async def interact(self, agent, run_prompt):
         self.agent = agent
+        if hasattr(agent.tools, 'add') and not agent.tools.get('update_tasks'):
+            agent.tools.add(UpdateTasks())
         for name in ("edit_file", "write_file"):
             tool = agent.tools.get(name)
             if isinstance(tool, (EditFile, WriteFile)) and tool.root == self.root:
@@ -463,6 +467,9 @@ class TerminalUI(App):
             self.save_warning = Static("", markup=False, classes="failed")
             self.save_warning.display = False
             yield self.save_warning
+            self.checklist = Static("", markup=False, classes="hint")
+            self.checklist.display = False
+            yield self.checklist
             yield self.status
             self.queued = Static("", markup=False, id="queued", classes="hint")
             self.queued.display = False
@@ -713,6 +720,8 @@ class TerminalUI(App):
             self.save_warning.update(plain(event.warning))
             self.save_warning.display = True
         elif isinstance(event, SessionOpened):
+            self.tasks = ""
+            self.checklist.display = False
             self.changes.reset()
             self.attachments.clear()
             self.show_attachments()
@@ -772,6 +781,8 @@ class TerminalUI(App):
             self.reply_text = ""
         elif isinstance(event, StepStarted):
             if event.step == 1:
+                self.tasks = ""
+                self.checklist.display = False
                 self.changes.reset()
                 self.cost = ""
                 self.footer_info.update(plain(self.model + self.context))
@@ -786,6 +797,13 @@ class TerminalUI(App):
             if event.result.is_error and event.result.content == STEERING_SKIP and event.call.id not in self.tools:
                 self.start_tool(event.call)
             self.finish_tool(event.result)
+            if event.call.name == "update_tasks" and not event.result.is_error:
+                self.tasks = plain(event.result.content)
+                rows = self.tasks.splitlines()
+                done = sum(row.startswith("[x]") for row in rows)
+                current = next((row for row in rows if row.startswith("[>]")), "")
+                self.checklist.update(f"Tasks  {done}/{len(rows)}  ·  /tasks  {current}")
+                self.checklist.display = True
         elif isinstance(event, ImagesSkipped):
             self.notice(event.reason)
         elif isinstance(event, ErrorOccurred):
@@ -994,6 +1012,11 @@ class TerminalUI(App):
                 return
             self.close_commands()
         if self.busy:
+            if query == "/tasks":
+                self.input_box.value = ""
+                self.close_commands()
+                self.push_screen(Report("Task checklist", self.tasks or "No checklist yet."))
+                return
             if self.running_bash or query.startswith("!"):
                 self.notice("Wait for the current task to finish or press Esc to cancel it.")
                 return
@@ -1044,6 +1067,9 @@ class TerminalUI(App):
             suffix = "   ·   PLAN" if self.agent.planning else ""
             self.header.update(plain(f"◆  sadhan   ·   {self.root}{suffix}"))
             self.notice("Plan mode · Only read_file is available to the agent. Use /plan to exit." if suffix else "Plan mode off.")
+            return True
+        if query == "/tasks":
+            self.push_screen(Report("Task checklist", self.tasks or "No checklist for this run."))
             return True
         if query == "/clear":
             await self.log_view.remove_children()
