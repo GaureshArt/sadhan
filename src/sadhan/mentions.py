@@ -11,7 +11,7 @@ from uuid import uuid4
 from .event import ImagesSkipped
 from .images import MAX_BYTES, MAX_IMAGES, SUFFIXES, ImageBlock
 from .messages import Message, ToolUseBlock
-from .tools.files import PROTECTED, ReadFile, open_parent, read_text
+from .tools.files import PROTECTED, ReadFile, check_path, ignore_patterns, ignored, open_parent, read_text
 
 MENTION = re.compile(r'(?<!\S)@(?:"([^"\n]+)"|([^\s"@]+))')
 
@@ -35,6 +35,7 @@ def filter_images(agent, query, images):
 
 
 def project_image(root, path):
+    check_path(root, path)
     with open_parent(root, path) as (directory, name):
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         with os.fdopen(fd, "rb") as stream:
@@ -61,6 +62,8 @@ async def project_context(agent, original_prompt: str | None) -> Message | None:
     if any((quoted or bare) in {path, "./AGENTS.md"} for quoted, bare in MENTION.findall(original_prompt or "")):
         return None  # Already attached by file_context.
     try:
+        if ignored(path, ignore_patterns(agent.config.working_dir)):
+            return None
         with open_parent(agent.config.working_dir, path) as (directory, name):
             info = os.stat(name, dir_fd=directory, follow_symlinks=False)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
@@ -112,6 +115,12 @@ def matching_paths(root, partial: str) -> list[str]:
         return []
     parent, _, term = partial.rpartition("/")
     term = term.casefold()
+    try:
+        patterns = ignore_patterns(root)
+    except ValueError:
+        return []
+    if ignored(parent, patterns):
+        return []
     folders = deque([parent])
     matches = []
     # Bound a search even in large checkouts. An explicit directory starts a fresh search.
@@ -131,6 +140,8 @@ def matching_paths(root, partial: str) -> list[str]:
                     if name in PROTECTED or '"' in name or not name.isprintable() or entry.is_symlink():
                         continue
                     if name.startswith(".") and not term.startswith("."):
+                        continue
+                    if ignored(prefix + name, patterns):
                         continue
                     directory = entry.is_dir(follow_symlinks=False)
                     if directory and term and not name.startswith(".") and name not in {"node_modules", "__pycache__", "target", "dist", "build"}:

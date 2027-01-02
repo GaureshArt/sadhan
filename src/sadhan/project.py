@@ -5,16 +5,19 @@ import os
 import tomllib
 from pathlib import Path
 
-from .tools.files import open_parent, read_text, save_text
+from .tools.files import ignore_patterns, ignored, open_parent, read_text, save_text
 
 
 def draft_instructions(root: Path) -> str:
     with open_parent(root, "AGENTS.md") as (directory, name):
+        patterns = ignore_patterns(root)
         files, folders = set(), set()
         with os.scandir(directory) as entries:
             for entry in entries:
                 if entry.name == name:
                     raise ValueError("AGENTS.md already exists. No changes made.")
+                if ignored(entry.name, patterns):
+                    continue
                 if entry.is_dir(follow_symlinks=False):
                     folders.add(entry.name)
                 elif entry.is_file(follow_symlinks=False):

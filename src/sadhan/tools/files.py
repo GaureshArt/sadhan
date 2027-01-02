@@ -4,6 +4,7 @@ import os
 import secrets
 import stat
 from contextlib import ExitStack, contextmanager, suppress
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -76,6 +77,33 @@ def read_text(directory: int, name: str, *, max_bytes: int = MAX_BYTES) -> tuple
         raise ValueError("File is not valid UTF-8.") from None
 
 
+def ignore_patterns(root: Path) -> tuple[str, ...]:
+    try:
+        with open_parent(root, ".sadhanignore") as (directory, name):
+            text, _ = read_text(directory, name, max_bytes=16384)
+    except FileNotFoundError:
+        return ()
+    except (ValueError, OSError):
+        raise ValueError("Cannot safely read .sadhanignore. File access stopped.") from None
+    patterns = tuple(p.strip().strip("/") for p in text.splitlines() if p.strip() and not p.strip().startswith("#"))
+    if len(patterns) > 128 or any(len(p) > 256 for p in patterns):
+        raise ValueError("Use at most 128 ignore patterns of up to 256 characters each.")
+    return patterns
+
+
+def ignored(path: str, patterns: tuple[str, ...]) -> bool:
+    if not patterns:
+        return False
+    parts = path.split("/")
+    parents = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+    return any(fnmatchcase(item, pattern) for pattern in patterns for item in (parents if "/" in pattern else parts))
+
+
+def check_path(root, path):
+    if ignored(path, ignore_patterns(root)):
+        raise ValueError("Path excluded by .sadhanignore.")
+
+
 def version(info: os.stat_result) -> tuple[int, ...]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
@@ -135,6 +163,9 @@ class FileTool(Tool):
                 if not args.path.startswith(prefix):
                     raise ValueError("Path outside the project. Use a project-relative path such as src/main.py.")
                 path = args.path[len(prefix):]
+            check_path(self.root, path)
+            if path == ".sadhanignore" and self.name != "read_file":
+                raise ValueError("Only the user should change .sadhanignore.")
             with open_parent(self.root, path) as (directory, name):
                 return self.execute(directory, name, args, path)
         except FileExistsError:
