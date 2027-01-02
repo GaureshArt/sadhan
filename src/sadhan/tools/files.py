@@ -94,12 +94,24 @@ def ignore_patterns(root: Path) -> tuple[str, ...]:
     return patterns
 
 
-def ignored(path: str, patterns: tuple[str, ...]) -> bool:
-    if not patterns:
-        return False
+def path_match(path: str, pattern: str, *, parents=False) -> bool:
+    """A double star consumes zero or more path components, a single star never crosses a slash."""
     parts = path.split("/")
-    parents = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
-    return any(fnmatchcase(item, pattern) for pattern in patterns for item in (parents if "/" in pattern else parts))
+    if "/" not in pattern:
+        return any(fnmatchcase(part, pattern) for part in parts) if parents else fnmatchcase(parts[-1], pattern)
+    positions = {0}
+    for token in pattern.split("/"):
+        if token == "**":
+            positions = range(min(positions), len(parts) + 1)
+        else:
+            positions = {i + 1 for i in positions if i < len(parts) and fnmatchcase(parts[i], token)}
+        if not positions:
+            return False
+    return parents or len(parts) in positions
+
+
+def ignored(path: str, patterns: tuple[str, ...]) -> bool:
+    return any(path_match(path, pattern, parents=True) for pattern in patterns)
 
 
 def check_path(root, path):

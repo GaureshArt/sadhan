@@ -3,12 +3,11 @@
 import asyncio
 import os
 from collections import deque
-from fnmatch import fnmatchcase
 
 from pydantic import BaseModel, Field
 
 from .base import Tool
-from .files import PROTECTED, ignore_patterns, ignored, open_parent, read_text
+from .files import PROTECTED, ignore_patterns, ignored, open_parent, path_match, read_text
 
 SKIP = PROTECTED | {"node_modules", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache"}
 
@@ -64,9 +63,7 @@ class Glob(Tool):
                     if entry.is_dir(follow_symlinks=False):
                         folders.append(path)
                         continue
-                    pattern = args.pattern
-                    candidate = path if "/" in pattern else name
-                    if not (fnmatchcase(candidate, pattern) or fnmatchcase(candidate, pattern.replace("**/", ""))):
+                    if not path_match(path, args.pattern):
                         continue
                     if not entry.is_file(follow_symlinks=False) or entry.stat(follow_symlinks=False).st_nlink != 1:
                         continue
@@ -74,10 +71,10 @@ class Glob(Tool):
                         matches = [path]
                     else:
                         try:
-                            text, info = read_text(fd, name)
+                            read += entry.stat(follow_symlinks=False).st_size
+                            text, _ = read_text(fd, name)
                         except (OSError, ValueError):
                             continue
-                        read += info.st_size
                         matches = (f"{path}:{i}: {line[:400]}" for i, line in enumerate(text.splitlines(), 1)
                                    if needle in (line.casefold() if args.ignore_case else line))
                     for match in matches:
