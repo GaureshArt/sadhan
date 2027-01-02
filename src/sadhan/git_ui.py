@@ -2,15 +2,19 @@
 
 import asyncio
 import os
+import signal
+from contextlib import suppress
 
 from .terminal import plain
+from .tools.shell import _env
 
 
 async def git(root, *args):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {k: v for k, v in _env().items() if not k.startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_LITERAL_PATHSPECS="1")
     proc = await asyncio.create_subprocess_exec(
         "git", "--no-pager", "-c", "color.ui=false", "-c", "core.fsmonitor=false", *args,
+        start_new_session=True,
         cwd=root, env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
     )
     try:
@@ -21,10 +25,11 @@ async def git(root, *args):
                 if len(output) > 128000:
                     raise ValueError("Git output too large. Inspect with !git and narrow the staged changes.")
             await proc.wait()
-    finally:
-        if proc.returncode is None:
-            proc.kill()
-            await proc.communicate()
+    except BaseException:
+        with suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        await proc.communicate()
+        raise
     text = plain(output.decode(errors="replace")).strip()
     if proc.returncode:
         raise ValueError(text or "Git command failed.")
