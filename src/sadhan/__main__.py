@@ -24,6 +24,7 @@ from .sessions import SessionRecorder, latest_session_name, load_session, sessio
 from .skills import list_skills, load_skill
 from .terminal import BUILTIN_COMMANDS, plain
 from .tools.bash import BashTool, local_bash
+from .tools.checklist import UpdateTasks
 from .tools.files import register as register_files
 from .tools.skills import register as register_skills
 from .tools.web import register as register_web
@@ -182,6 +183,8 @@ async def amain(
     BashTool.register(host)
     register_bash_approval(host, interactive=prompt is None, confirm=tui.approve if tui else None)
     register_skills(host)
+    if tui:
+        host.add_tool(UpdateTasks())
     if files:
         register_files(host)
     if web:

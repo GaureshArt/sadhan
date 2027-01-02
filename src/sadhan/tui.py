@@ -59,7 +59,6 @@ from .sessions import export_chat, fork_session, start_session
 from .skills import list_skills, read_skill
 from .terminal import BUILTIN_COMMANDS, plain
 from .tools.bash import local_bash
-from .tools.checklist import UpdateTasks
 from .tools.files import EditFile, WriteFile
 
 WORDMARK = """                  █  █
@@ -432,8 +431,6 @@ class TerminalUI(App):
 
     async def interact(self, agent, run_prompt):
         self.agent = agent
-        if hasattr(agent.tools, 'add') and not agent.tools.get('update_tasks'):
-            agent.tools.add(UpdateTasks())
         for name in ("edit_file", "write_file"):
             tool = agent.tools.get(name)
             if isinstance(tool, (EditFile, WriteFile)) and tool.root == self.root:
