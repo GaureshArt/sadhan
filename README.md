@@ -64,6 +64,14 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 | Command | What you can do |
 | --- | --- |
 | `/help` | Browse commands, keyboard shortcuts and examples. Use PgUp/PgDn to scroll and Esc to close. |
+| `/plan` | Toggle read-only planning for the agent. The header shows PLAN while enabled. |
+| `/tasks` | Inspect the latest model-reported checklist, even during a run. |
+| `/doctor` | Check local setup, credential selection, clipboard support, limits and session storage offline. |
+| `/context` | Estimate how much space instructions, prompts, files, images and tool results occupy. |
+| `/retry` | Confirm a new attempt using the failed run's recorded results. |
+| `/notify` | Toggle a TUI alert and terminal bell for runs lasting at least 10 seconds. |
+| `/fork` | Branch through the latest answer. Use `/fork list` to choose an earlier answer with `/fork N`. |
+| `/checkpoints` | List recent file tool checkpoints for this session, newest first. |
 | `/new` | Start a new conversation with fresh context, Bash state, usage counters and session budget. Keep your selected model and preferences. |
 | `/clear` | Clear the visible chat. Keep the model context, prompt history, spending and saved transcript. |
 | `/copy` | Copy the most recent assistant text, even after clearing the screen. |
@@ -71,8 +79,8 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 | `/stats` | Review the current session’s runs, steps, tool calls, failures, model time, token usage and spending. |
 | `/compact` | Ask the current model to summarize older turns while keeping the most recent turn intact. |
 | `/init` | Preview project instructions and confirm creation of `AGENTS.md` in the project root. |
-| `/diff` | Inspect the last turn’s file tool changes, grouped by path. |
-| `/undo` | Review and confirm restoration of files edited or created by the last turn’s file tools. |
+| `/diff` | Inspect the latest checkpoint or use `/diff N` for an older one. |
+| `/undo` | Review and confirm reverting the latest checkpoint. |
 | `/config` | Set output tokens, temperature, step and tool limits, timeout and run/session budgets in the TUI. |
 | `/models` | Choose a model, reasoning effort, token limits and credentials. |
 | `/sessions` | Filter sessions in this project by title or ID. Enter opens a session. F2 renames it. |
@@ -82,18 +90,31 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 | `/review Focus on error handling` | Invoke a project skill named `review` with an optional request. |
 | `/exit` | Quit Sadhan. Ctrl+D also exits the terminal UI. |
 
+### Plan and follow a task
+
+Toggle `/plan`, then ask **“Read @src/main.py and propose a fix with tests.”** Sadhan limits model tool calls to the built-in file reader. Bash, web requests through tools, edits and plugins are unavailable to the model. User-issued local commands such as `!git status` still work. Toggle `/plan` again and ask Sadhan to implement the plan. This mode lasts until you switch it off or exit the TUI.
+
+During regular multi-stage work, the model can publish a checklist. The live indicator shows the completed count and current task. Use `/tasks` to see all items. Progress reflects the model's updates and can be absent or incomplete. Completion alerts are on by default for long runs. Terminal settings control whether the bell is audible.
+
+After a run error, `/retry` asks for confirmation and continues in the same conversation and mode. Sadhan includes previous results without replaying tool calls itself. The model can still request tools again. Check partial changes first. Run limits restart while session charges remain. Retry is available until the next run or session change.
+
+Use `/fork list` and then, for example, `/fork 2` to copy the transcript through the second assistant answer, including attachments and tool results. The fork has fresh Bash state, statistics, checkpoint history and spending. Both conversations share the same workspace. Forking does not restore files.
+
+`/doctor` skips live authentication and model checks. `/context` uses approximate local counts, which can differ from provider usage.
+
 ### Review and undo changes
 
 In the TUI, use `/diff` after a task to see what changed. Open `/undo` to review which files will be restored or deleted. Press **y** to proceed or **n** or **Esc** to cancel.
 
-- The checkpoint covers the latest agent turn’s built-in `edit_file` and `write_file` calls. Sadhan keeps the original text in memory, including pre-existing uncommitted edits. It removes files created by those tools when you confirm undo.
+- Each checkpoint covers one turn’s built-in `edit_file` and `write_file` calls. Sadhan keeps the original text, including pre-existing uncommitted edits. It removes files created by those tools when you confirm undo.
 - Bash, plugins and other external changes are outside the checkpoint. Use `!git status --short` and `!git diff` to inspect your working tree separately. Undo leaves Git history, the index, conversation and charges intact.
-- Starting another turn, switching conversations or quitting discards the checkpoint. Large previews can be shortened. If the checkpoint exceeds 8,388,608 characters or files change between edits, Sadhan disables undo for that checkpoint.
+- With file tools enabled, Sadhan saves up to five recent edit turns per project and session under `~/.sadhan/checkpoints/` (32 MiB combined per stack). Snapshots contain plaintext file contents. Keep this directory private. Resume the same session to access them after restarting. Read-only turns leave the latest checkpoint available. Use `/undo` repeatedly to revert newest first.
+- Large previews can be shortened. If the checkpoint exceeds 8,388,608 characters or files change between edits, Sadhan disables undo for that checkpoint.
 - Sadhan checks all tracked paths before restoring them and checks each again before writing. A conflict during the initial check leaves every file alone. If a later write fails, Sadhan reports how many files it already restored.
 
 ### Manage context and sessions
 
-These commands are available at the idle TUI prompt. Built-in command names are reserved for Sadhan. Use a different name for conflicting project skills.
+Most commands require an idle TUI prompt. Use `/tasks` during a run to inspect progress. Built-in command names are reserved for Sadhan. Use a different name for conflicting project skills.
 
 - **`/init`** inspects common directories, manifests and lockfiles locally. It runs no project scripts and never replaces an existing `AGENTS.md`. Review the draft before confirming.
 - **Project instructions** load automatically from `AGENTS.md` in the working directory (`--cwd`) at the start of each run, including after `/resume`. Changes apply on your next prompt. Sadhan checks file read hooks and sends the guidance to the selected model without adding it to saved history. Keep secrets out of this file. Use a regular UTF-8 file up to 16 KiB. Sadhan skips symlinks, hard-linked files and parent or nested directories.
