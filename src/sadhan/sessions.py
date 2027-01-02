@@ -292,6 +292,24 @@ class SessionRecorder:
             logger.exception("Session write failed; recording disabled: %s", self.name)
 
 
+def fork_session(recorder, messages, end):
+    """Publish a complete private transcript without copying the parent's billing records."""
+    if recorder.saving_failed:
+        raise ValueError("Resolve session storage errors before branching.")
+    name = new_session_name()
+    with directory(recorder.sessions_dir) as fd:
+        temp = ".fork-" + secrets.token_hex(12)
+        handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                for message in messages[:end]:
+                    stream.write(json.dumps({"v": 2, "message": message.model_dump(mode="json")}, ensure_ascii=False) + "\n")
+            os.link(temp, name + ".jsonl", src_dir_fd=fd, dst_dir_fd=fd)
+        finally:
+            os.unlink(temp, dir_fd=fd)
+    return name
+
+
 async def start_session(agent, name=None):
     recorder = agent.recorder
     if recorder.saving_failed:

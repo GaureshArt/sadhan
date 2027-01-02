@@ -6,6 +6,7 @@ def plain(value: str) -> str:
 
 
 BUILTIN_COMMANDS = {
+    "fork": "Branch chat after latest answer or /fork N · /fork list",
     "notify": "Toggle completion alerts and the terminal bell for long runs",
     "retry": "Continue a failed run from its recorded results",
     "context": "See estimated token usage by context source",

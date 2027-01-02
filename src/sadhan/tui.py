@@ -54,7 +54,7 @@ from .messages import TextBlock, ToolResultBlock, ToolUseBlock
 from .model_picker import ModelPicker
 from .project import create_instructions, draft_instructions
 from .session_picker import SessionPicker
-from .sessions import export_chat, start_session
+from .sessions import export_chat, fork_session, start_session
 from .skills import list_skills, read_skill
 from .terminal import BUILTIN_COMMANDS, plain
 from .tools.bash import local_bash
@@ -1105,6 +1105,25 @@ class TerminalUI(App):
         if query == "/notify":
             self.alerts = not self.alerts
             self.notice("Completion alerts on for runs of 10 seconds or more." if self.alerts else "Completion alerts off.")
+            return True
+        if query.split(maxsplit=1)[0] == "/fork":
+            answers = [i + 1 for i, m in enumerate(self.history) if m.role == "assistant" and not m.tool_uses and (m.text or m.images)]
+            if not answers:
+                raise ValueError("No assistant answers to branch from yet.")
+            choice = query[5:].strip()
+            if choice == "list":
+                rows = [f"{n}  {plain(self.history[i-1].text)[:100] or '[image]'}" for n, i in enumerate(answers, 1)]
+                self.push_screen(Report("Branch points · /fork N", "\n".join(rows)))
+                return True
+            if choice and (not choice.isdecimal() or len(choice) > 8 or not 1 <= int(choice) <= len(answers)):
+                raise ValueError("Use /fork list to find an answer number.")
+            number = int(choice) if choice else len(answers)
+            if await self.push_screen_wait(ConfirmReport(
+                f"Fork through answer {number}?",
+                "Copy messages and attachments into a new session with fresh spending and Bash state. Workspace files stay as they are.",
+            )):
+                name = await asyncio.to_thread(fork_session, self.agent.recorder, self.history, answers[number - 1])
+                await start_session(self.agent, name)
             return True
         if query == "/clear":
             await self.log_view.remove_children()
