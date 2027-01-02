@@ -102,6 +102,7 @@ class Agent:
         self._is_step_tool_failed = False
         self.compactor = compactor
         self.planning = False
+        self.project_chars = 0
         self._session_costs: dict[str, CostReported] = {}
         self._steering: deque[Message] | None = None
         self._project: Message | None = None
@@ -432,6 +433,7 @@ class Agent:
             async with asyncio.timeout(timeout) as timer:
                 self._deadline = timer.when()
                 self._project = await project_context(self, original_prompt)
+                self.project_chars = len(self._project.text) if self._project else 0
                 return await self._run_steps()
         except TimeoutError:
             self.progress.stop_reason = "timeout"

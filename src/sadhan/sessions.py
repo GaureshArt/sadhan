@@ -308,6 +308,7 @@ async def start_session(agent, name=None):
     if bash is not None:
         await bash.close()
     agent.state = State(messages=history)
+    agent.project_chars = 0
     recorder.name = name
     recorder.stats = stats
     if cost is not None:
