@@ -1,3 +1,4 @@
+import re
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -5,6 +6,7 @@ from pydantic import BaseModel, Field
 from ..messages import ToolUseBlock
 from ..plugins import PluginHost
 from .base import Tool
+from .jobs import Jobs
 from .shell import PersistentShell
 
 
@@ -63,4 +65,45 @@ class BashTool(Tool):
 
     def register(host: PluginHost) -> None:
         shell = PersistentShell(host.config.working_dir)
-        host.add_tool(BashTool(shell, host.config.command_timeout))
+        host.add_tool(ManagedBash(shell, host.config.command_timeout))
+
+
+class ManagedParams(BashParams, extra="forbid"):
+    command: str = Field("", description="Foreground command or long-running foreground server. Do not append &.")
+    background: bool = Field(False, description="Run in a separate job and return immediately. Use for servers and watchers.")
+    job: int | None = Field(None, ge=1, description="Read a running job's recent logs by ID. Omit command.")
+    stop: bool = Field(False, description="Stop the specified job.")
+
+
+SERVER = re.compile(r"(?:^|&&|;)\s*(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve|preview)|"
+                    r"python3?\s+(?:-m\s+http\.server|manage\.py\s+runserver)|vite|uvicorn|flask\s+run)(?:\s|$)")
+
+
+class ManagedBash(BashTool):
+    params = ManagedParams
+    description = BashTool.description + (
+        " For servers and watchers set background=true. Jobs run from project root in separate shells, "
+        "up to four per run. Inspect via job ID, stop with job and stop=true. Never daemonize or detach."
+    )
+
+    def __init__(self, shell, timeout):
+        super().__init__(shell, timeout)
+        self.jobs = Jobs(shell.working_dir)
+
+    async def run(self, args):
+        self.exit_code = None
+        if args.job is not None:
+            if args.command or args.background:
+                raise ValueError("Use job alone to inspect logs, or add stop=true.")
+            return await self.jobs.inspect(args.job, args.stop)
+        if not args.command.strip() or args.stop:
+            raise ValueError("Provide a command or an existing job ID.")
+        if args.command.rstrip().endswith("&"):
+            raise ValueError("Use background=true instead of &.")
+        if args.background or SERVER.search(args.command):
+            return await self.jobs.start(args.command)
+        return await super().run(args)
+
+    async def close(self):
+        await self.jobs.close()
+        await super().close()

@@ -27,6 +27,7 @@ from .messages import INVALID_TOOL_ARGUMENTS, TRUNCATED_RESPONSE, Message, TextB
 from .progress import RunProgress
 from .provider import LiteLLMProvider
 from .state import State
+from .tools.bash import ManagedBash
 from .tools.files import ReadFile
 from .tools.search import Glob, Grep
 
@@ -453,6 +454,9 @@ class Agent:
             self.bus.emit(RunFinished(status="cancelled"))
             raise
         finally:
+            bash = self.tools.get("bash")
+            if isinstance(bash, ManagedBash):
+                await asyncio.shield(bash.jobs.close())
             self.retryable = self.state.status == "error"
             self.retry_plan = self.planning
             self._steering = None
