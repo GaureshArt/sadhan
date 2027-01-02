@@ -64,6 +64,8 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 | Command | What you can do |
 | --- | --- |
 | `/help` | Browse commands, keyboard shortcuts and examples. Use PgUp/PgDn to scroll and Esc to close. |
+| `/git` | Review branch status, staged and unstaged change summaries and five recent commits. |
+| `/commit [message]` | Preview the staged diff and confirm a local commit. Omit the message for a filename-based suggestion. |
 | `/plan` | Toggle read-only planning for the agent. The header shows PLAN while enabled. |
 | `/tasks` | Inspect the latest model-reported checklist, even during a run. |
 | `/doctor` | Check local setup, credential selection, clipboard support, limits and session storage offline. |
@@ -92,7 +94,7 @@ Type `/` in the terminal UI to search built-in commands and installed skills by 
 
 ### Plan and follow a task
 
-Toggle `/plan`, then ask **“Read @src/main.py and propose a fix with tests.”** Sadhan limits model tool calls to the built-in file reader. Bash, web requests through tools, edits and plugins are unavailable to the model. User-issued local commands such as `!git status` still work. Toggle `/plan` again and ask Sadhan to implement the plan. This mode lasts until you switch it off or exit the TUI.
+Toggle `/plan`, then ask **“Read @src/main.py and propose a fix with tests.”** Sadhan limits model tool calls to the built-in file reader, glob and grep. Bash, web requests through tools, edits and plugins are unavailable to the model. User-issued local commands such as `!git status` still work. Toggle `/plan` again and ask Sadhan to implement the plan. This mode lasts until you switch it off or exit the TUI.
 
 During regular multi-stage work, the model can publish a checklist. The live indicator shows the completed count and current task. Use `/tasks` to see all items. Progress reflects the model's updates and can be absent or incomplete. Completion alerts are on by default for long runs. Terminal settings control whether the bell is audible.
 
@@ -101,6 +103,30 @@ After a run error, `/retry` asks for confirmation and continues in the same conv
 Use `/fork list` and then, for example, `/fork 2` to copy the transcript through the second assistant answer, including attachments and tool results. The fork has fresh Bash state, statistics, checkpoint history and spending. Both conversations share the same workspace. Forking does not restore files.
 
 `/doctor` skips live authentication and model checks. `/context` uses approximate local counts, which can differ from provider usage.
+
+### Developer tools
+
+- **Search.** Ask Sadhan to find files with `glob` or search literal text with `grep`. Both run locally without Bash. Use `pattern` for a filename or project-relative glob such as `src/**/*.py`, `path` for a directory and `query` for the text to find. Grep supports `ignore_case`. Search skips symlinks, common dependency and cache directories, and protected paths. Narrow large searches when results are capped. With native search enabled, Sadhan redirects common agent Bash searches such as `rg`, `grep` and `find` to these tools. Bash still runs with your operating-system permissions.
+- **Read.** Ask for lines 20–60 with line numbers. The `read_file` tool accepts inclusive, one-based `start_line`, `end_line` and optional `line_numbers`. Character offsets remain available separately.
+- **Diagnostics.** The model can call `diagnostics` with up to ten project paths after a group of edits. This checks syntax for Python, JSON, TOML and JavaScript (Node required). It treats `.js` and `.mjs` as modules and `.cjs` as CommonJS. No hook runs on each write. Run project lint, type checks and tests for deeper verification.
+- **Dev servers.** Ask the agent to start a server and run checks in the same turn. The agent's Bash tool recognizes common startup commands like `npm run dev`, or it can set `background=true` for other watchers. Up to four jobs can run alongside the persistent foreground shell. Each starts in the project root with a separate environment. Use `job` with the returned ID to inspect the latest 16 KiB of output, or add `stop=true` to stop it. Sadhan stops managed process groups when a run finishes, fails or is cancelled. Avoid detached processes, which can escape group cleanup. User-entered `!` commands still run in the foreground.
+- **Git.** Stage specific files with `!git add -- path`, inspect `/git`, then enter `/commit Fix input handling`. Review the staged diff before pressing **y**. Git hooks can run. Sadhan rechecks the preview before committing and never pushes automatically. Use a trusted repository.
+
+#### Exclude project files
+
+A project-root `.sadhanignore` can contain the following patterns.
+
+```text
+.env
+.env.*
+*.pem
+private/
+src/**/generated/
+```
+
+One pattern per line. Blank lines and lines starting with `#` are ignored. A name matches at any depth, paths with slashes start at the project root, and `**` matches zero or more directories. Negation is unsupported. Limits are 16 KiB and 128 patterns of up to 256 characters each.
+
+Rules apply to built-in file reads and writes, discovery, file mentions, automatic project instructions and diagnostics. **Bash, Git, plugins, skills and existing transcripts are outside this filter.** Keep credentials outside the workspace.
 
 ### Review and undo changes
 
