@@ -1,6 +1,6 @@
 """Private, bounded undo stack per checkout and session."""
 
-import json
+import fcntl
 import os
 import secrets
 from contextlib import suppress
@@ -18,6 +18,12 @@ MAX_BYTES = 32 * 1024 * 1024
 STACK = TypeAdapter(list[dict[str, Change]])
 
 
+def check_private(fd):
+    info = os.fstat(fd)
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Checkpoint directory must be private.")
+
+
 class Checkpoints:
     def __init__(self, root, session):
         self.folder = Path.home() / ".sadhan" / "checkpoints"
@@ -26,12 +32,14 @@ class Checkpoints:
 
     def load(self):
         try:
-            with directory(self.folder) as fd, session_file(fd, self.name, "r") as stream:
-                info = os.fstat(stream.fileno())
-                if info.st_size > MAX_BYTES or info.st_uid != os.getuid() or info.st_mode & 0o077:
-                    raise ValueError("Unsafe checkpoint file.")
-                data = stream.read(MAX_BYTES + 1)
-                self.stamp = (info.st_ino, info.st_ctime_ns)
+            with directory(self.folder) as fd:
+                check_private(fd)
+                with session_file(fd, self.name, "r") as stream:
+                    info = os.fstat(stream.fileno())
+                    if info.st_size > MAX_BYTES or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                        raise ValueError("Unsafe checkpoint file.")
+                    data = stream.read(MAX_BYTES + 1)
+                    self.stamp = (info.st_ino, info.st_ctime_ns)
         except FileNotFoundError:
             self.stamp = None
             return []
@@ -62,9 +70,8 @@ class Checkpoints:
         finally:
             os.close(parent)
         with directory(self.folder) as fd:
-            info = os.fstat(fd)
-            if info.st_uid != os.getuid() or info.st_mode & 0o077:
-                raise ValueError("Checkpoint directory must be private.")
+            check_private(fd)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             temp = ".tmp-" + secrets.token_hex(12)
             handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
             try:
@@ -77,6 +84,8 @@ class Checkpoints:
                 if current != self.stamp:
                     raise ValueError("Checkpoint history changed in another session.")
                 os.replace(temp, self.name, src_dir_fd=fd, dst_dir_fd=fd)
+                info = os.stat(self.name, dir_fd=fd, follow_symlinks=False)
+                self.stamp = (info.st_ino, info.st_ctime_ns)
             finally:
                 with suppress(FileNotFoundError):
                     os.unlink(temp, dir_fd=fd)
