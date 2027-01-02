@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections import deque
 from math import isclose
 from time import monotonic
@@ -27,7 +28,10 @@ from .progress import RunProgress
 from .provider import LiteLLMProvider
 from .state import State
 from .tools.files import ReadFile
+from .tools.search import Glob, Grep
 
+PLAN_TOOLS = {"read_file": ReadFile, "grep": Grep, "glob": Glob}
+SHELL_SEARCH = re.compile(r"(?:^|[;&|\n(])\s*(?:command\s+)?(?:/[\w/-]+/)?(?:[ef]?grep|rg|find|fd|glob)(?=\s|$|[;&|])")
 MAX_PENDING = 8
 MAX_PENDING_CHARS = 16_000
 MAX_RESPONSE_CORRECTIONS = 3
@@ -111,8 +115,7 @@ class Agent:
     def schemas(self):
         if not self.planning:
             return self.tools.schemas()
-        reader = self.tools.get("read_file")
-        return [reader.to_schema()] if type(reader) is ReadFile else []
+        return [tool.to_schema() for name, cls in PLAN_TOOLS.items() if type(tool := self.tools.get(name)) is cls]
 
     def system_prompt(self):
         prompt = self.config.system_prompt
@@ -319,8 +322,13 @@ class Agent:
             self.bus.emit(ToolStarted(call=call))
 
             tool = self.tools.get(call.name)
-            if self.planning and (call.name != "read_file" or type(tool) is not ReadFile):
-                tool_result = ToolResultBlock(tool_use_id=call.id, content="[BLOCKED] Plan mode permits only read_file.", is_error=True)
+            if self.planning and type(tool) is not PLAN_TOOLS.get(call.name):
+                tool_result = ToolResultBlock(tool_use_id=call.id, content="[BLOCKED] Plan mode permits only read_file, grep and glob.", is_error=True)
+            elif (call.name == "bash" and self.tools.get("grep") and self.tools.get("glob")
+                  and SHELL_SEARCH.search(str(call.input.get("command", "")))):
+                tool_result = ToolResultBlock(
+                    tool_use_id=call.id, content="Use native grep for literal text or glob for file discovery instead of Bash.", is_error=True
+                )
             elif tool is None:
                 available = ", ".join(self.tools.names()) or "none"
                 tool_result = ToolResultBlock(

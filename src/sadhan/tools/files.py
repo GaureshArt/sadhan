@@ -258,7 +258,11 @@ class EditFile(FileTool):
 
 
 def register(host: PluginHost, *, workspace: Path | None = None) -> None:
+    from .search import Glob, Grep
+
     root = host.config.working_dir
+    for search in (Glob, Grep):
+        host.add_tool(search(root, host.config.max_output_chars))
     for tool in (ReadFile(root, page_chars=host.config.max_output_chars - 32), EditFile(root), WriteFile(root)):
         tool.workspace = workspace or root
         host.add_tool(tool)

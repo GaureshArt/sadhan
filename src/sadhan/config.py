@@ -14,6 +14,8 @@ when practical. Trace the failure back to where the result first becomes incorre
 which other callers rely on that result and where the current behavior is valid. Choose
 the narrowest fix that covers the affected paths and preserves valid behavior.
 
+When available, use native grep for literal text and glob for file discovery. Do not use Bash
+for these searches. Read matching lines with read_file using start_line and end_line.
 Before searching further, ask what result would change your next action. If none would,
 test the leading hypothesis with a small reversible edit. Prefer read_file and edit_file.
 Consult history, external implementations or other package versions only when needed to

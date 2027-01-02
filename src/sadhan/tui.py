@@ -98,6 +98,8 @@ FILE_COLOR = "#92c5ef"
 FILE_ICON = "▤"
 IMAGE_ICON = "▧"
 TOOL_ICONS = {
+    "grep": ("⌕", "Search", FILE_COLOR),
+    "glob": ("⌕", "Files", FILE_COLOR),
     "read_file": (FILE_ICON, "Read", FILE_COLOR),
     "edit_file": ("✎", "Edit", "#edc78b"),
     "write_file": ("⊞", "Create", ADDITION),
@@ -109,7 +111,7 @@ TOOL_ICONS = {
 
 def tool_heading(call):
     icon, label, color = TOOL_ICONS.get(call.name, ("◇", call.name, "#b8b8b2"))
-    argument = next((call.input[k] for k in ("path", "command", "name", "query", "url") if k in call.input), "")
+    argument = next((call.input[k] for k in ("path", "command", "name", "query", "pattern", "url") if k in call.input), "")
     detail = " ".join(plain(str(argument)).splitlines())
     if len(detail) > 150:
         detail = detail[:149] + "…"
@@ -1084,7 +1086,7 @@ class TerminalUI(App):
             self.agent.planning = not self.agent.planning
             suffix = "   ·   PLAN" if self.agent.planning else ""
             self.header.update(plain(f"◆  sadhan   ·   {self.root}{suffix}"))
-            self.notice("Plan mode · Only read_file is available to the agent. Use /plan to exit." if suffix else "Plan mode off.")
+            self.notice("Plan mode · Only file reading and search are available. Use /plan to exit." if suffix else "Plan mode off.")
             return True
         if query == "/tasks":
             self.push_screen(Report("Task checklist", self.tasks or "No checklist for this run."))
