@@ -27,6 +27,9 @@ class FileParams(BaseModel):
 
 
 class ReadParams(FileParams):
+    start_line: int | None = Field(None, ge=1, description="First line, inclusive. Do not combine lines with character offsets.")
+    end_line: int | None = Field(None, ge=1, description="Last line, inclusive.")
+    line_numbers: bool = False
     offset: int = Field(default=0, ge=0, description="Character offset. Start at 0, then use next_offset.")
 
 
@@ -185,7 +188,7 @@ class FileTool(Tool):
 
 class ReadFile(FileTool):
     name = "read_file"
-    description = "Read exact UTF-8 text. The first response line gives next_offset or end; the remaining text is file content."
+    description = "Read UTF-8 by one-based line range or character offset. Follow next_line or next_offset for truncated pages."
     params = ReadParams
 
     def __init__(self, root: Path, page_chars: int):
@@ -194,6 +197,24 @@ class ReadFile(FileTool):
 
     def execute(self, directory, name, args, path):
         text, _ = read_text(directory, name)
+        if args.start_line or args.end_line or args.line_numbers:
+            start = args.start_line or 1
+            if args.offset or (args.end_line and args.end_line < start):
+                raise ValueError("Use either an offset or an ascending line range.")
+            lines = text.splitlines(keepends=True)
+            if start > max(1, len(lines)):
+                raise ValueError(f"File has {len(lines)} lines.")
+            result = []
+            size = 0
+            for number, line in enumerate(lines[start - 1:args.end_line], start):
+                value = f"{number}: {line}" if args.line_numbers else line
+                if size + len(value) > self.page_chars:
+                    if not result:
+                        raise ValueError("Line too long. Use character offsets instead.")
+                    return f"next_line={number}\n" + "".join(result)
+                result.append(value)
+                size += len(value)
+            return "next_line=end\n" + "".join(result)
         if args.offset > len(text):
             raise ValueError("Offset exceeds the file length. Start again at offset 0.")
         end = min(args.offset + self.page_chars, len(text))
