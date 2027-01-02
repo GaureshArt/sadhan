@@ -32,7 +32,10 @@ from .tools.files import ReadFile
 from .tools.search import Glob, Grep
 
 PLAN_TOOLS = {"read_file": ReadFile, "grep": Grep, "glob": Glob}
-SHELL_SEARCH = re.compile(r"(?:^|[;&|\n(])\s*(?:command\s+)?(?:/[\w/-]+/)?(?:[ef]?grep|rg|find|fd|glob)(?=\s|$|[;&|])")
+SHELL_SEARCH = re.compile(
+    r"(?:^|[;&|\n(])\s*(?:command\s+)?(?:/[\w/-]+/)?"
+    r"(?:(?:[ef]?grep|rg|find|fd|glob|git\s+grep)(?=\s|$|[;&|])|ls\s+[^;&|\n]*[*?])"
+)
 MAX_PENDING = 8
 MAX_PENDING_CHARS = 16_000
 MAX_RESPONSE_CORRECTIONS = 3
@@ -324,7 +327,7 @@ class Agent:
 
             tool = self.tools.get(call.name)
             if self.planning and type(tool) is not PLAN_TOOLS.get(call.name):
-                tool_result = ToolResultBlock(tool_use_id=call.id, content="[BLOCKED] Plan mode permits only read_file, grep and glob.", is_error=True)
+                tool_result = ToolResultBlock(tool_use_id=call.id, content="[BLOCKED] Plan mode allows read_file, grep and glob.", is_error=True)
             elif (call.name == "bash" and self.tools.get("grep") and self.tools.get("glob")
                   and SHELL_SEARCH.search(str(call.input.get("command", "")))):
                 tool_result = ToolResultBlock(
@@ -454,9 +457,6 @@ class Agent:
             self.bus.emit(RunFinished(status="cancelled"))
             raise
         finally:
-            bash = self.tools.get("bash")
-            if isinstance(bash, ManagedBash):
-                await asyncio.shield(bash.jobs.close())
             self.retryable = self.state.status == "error"
             self.retry_plan = self.planning
             self._steering = None
@@ -465,6 +465,14 @@ class Agent:
                 self._session_costs[self._session_id] = self.session_cost(cost)
             if isinstance(self.provider, LiteLLMProvider):
                 self.provider.clear_continuation()
+            bash = self.tools.get("bash")
+            if isinstance(bash, ManagedBash) and bash.jobs.jobs:
+                cleanup = asyncio.create_task(bash.jobs.close())
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    await cleanup
+                    raise
 
     async def retry(self):
         if not self.retryable or self.state.status != "error" or self.planning != self.retry_plan:

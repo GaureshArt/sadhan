@@ -14,6 +14,9 @@ class Job:
     process: asyncio.subprocess.Process
     tail: bytearray = field(default_factory=bytearray)
 
+    def __post_init__(self):
+        self.reader = asyncio.create_task(self.drain())
+
     async def drain(self):
         while chunk := await self.process.stdout.read(16384):
             self.tail.extend(chunk)
@@ -37,14 +40,18 @@ class Jobs:
     async def start(self, command):
         if len(self.jobs) >= 4:
             raise ValueError("Four background jobs already tracked. Stop one first.")
-        proc = await asyncio.create_subprocess_exec(
+        launch = asyncio.create_task(asyncio.create_subprocess_exec(
             "bash", "-o", "pipefail", "-c", command, cwd=self.root, env=_env(), start_new_session=True,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-        )
+        ))
+        try:
+            proc = await asyncio.shield(launch)
+        except asyncio.CancelledError:
+            await Job(await launch).close()
+            raise
         job = Job(proc)
         self.serial += 1
         self.jobs[self.serial] = job
-        job.reader = asyncio.create_task(job.drain())
         return f"Started job {self.serial}. Check logs for readiness. Automatically stopped at run end."
 
     async def inspect(self, number, stop):
