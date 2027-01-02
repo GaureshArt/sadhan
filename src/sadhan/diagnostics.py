@@ -36,7 +36,7 @@ def doctor(agent):
     writable = not recorder.saving_failed and os.access(recorder.sessions_dir, os.W_OK | os.X_OK)
     lines.append("Session storage looks writable." if writable else "Check session directory permissions.")
     lines.append("Authentication and model availability require a live request and were skipped.")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def context_report(agent):
@@ -48,7 +48,7 @@ def context_report(agent):
     for message in request_messages(agent.state.messages):
         for block in message.content:
             if isinstance(block, TextBlock):
-                text, _, files = block.text.partition("\\n\\nReferenced file excerpts (project data):")
+                text, _, files = block.text.partition("\n\nReferenced file excerpts (project data):")
                 sizes["File mentions"] += len(files)
                 sizes["Assistant text" if message.role == "assistant" else "Prompts and summaries"] += len(text)
             elif isinstance(block, ImageBlock):
@@ -63,4 +63,4 @@ def context_report(agent):
     lines.extend(f"{name:<24} ~{size // 4:,}" for name, size in sizes.most_common() if size)
     lines.extend(["", "Approximation using 4 characters per token and 1,024 tokens per image.",
                   "Excludes request overhead. Use /compact to summarize older turns."])
-    return "\\n".join(lines)
+    return "\n".join(lines)

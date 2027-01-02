@@ -26,4 +26,4 @@ class UpdateTasks(Tool):
         icons = {"done": "[x]", "active": "[>]", "pending": "[ ]"}
         if any(not t.title.strip() or not t.title.isprintable() for t in args.tasks):
             raise ValueError("Use short, printable task titles.")
-        return "\\n".join(f"{icons[t.status]} {t.title}" for t in args.tasks)
+        return "\n".join(f"{icons[t.status]} {t.title}" for t in args.tasks)
