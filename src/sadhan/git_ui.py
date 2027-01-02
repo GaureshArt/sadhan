@@ -37,3 +37,20 @@ async def git_report(root):
     changes = await git(root, "diff", "--no-ext-diff", "--no-textconv", "--stat")
     history = await git(root, "log", "-5", "--oneline") if await git(root, "rev-parse", "--revs-only", "HEAD") else ""
     return f"{status}\n\nStaged\n{staged or 'None'}\n\nUnstaged\n{changes or 'None'}\n\nRecent commits\n{history or 'None'}"
+
+
+async def commit_preview(root, message):
+    if not message:
+        names = (await git(root, "diff", "--cached", "--name-only")).splitlines()
+        message = "Update " + (", ".join(names)[:140] if len(names) <= 3 else f"{len(names)} staged files")
+    if not message.isprintable() or len(message) > 200:
+        raise ValueError("Use /commit MESSAGE with a one-line message up to 200 characters.")
+    if await git(root, "rev-parse", "--show-prefix"):
+        raise ValueError("Open Sadhan at the repository root to commit.")
+    tree = await git(root, "write-tree")
+    diff = await git(root, "diff", "--cached", "--no-ext-diff", "--no-textconv")
+    if not diff:
+        raise ValueError("Nothing staged. Stage selected files with !git add -- path first.")
+    head = await git(root, "rev-parse", "--revs-only", "HEAD")
+    branch = await git(root, "branch", "--show-current")
+    return message, branch or "(detached HEAD)", head, tree, diff

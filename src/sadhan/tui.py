@@ -47,7 +47,7 @@ from .event import (
     ToolStarted,
     WebToolsChanged,
 )
-from .git_ui import git_report
+from .git_ui import commit_preview, git, git_report
 from .images import IMAGE_COLOR, MAX_IMAGES, SUFFIXES, ImageBlock, data_bytes, preview
 from .key_picker import KeyPicker
 from .mentions import MENTION, PARTIAL_MENTION, format_mention, image_paths, matching_paths
@@ -1136,6 +1136,19 @@ class TerminalUI(App):
             return True
         if query == "/git":
             self.push_screen(Report("Git · working tree", await git_report(self.root)))
+            return True
+        if query.split(maxsplit=1)[0] == "/commit":
+            if self.agent.planning:
+                raise ValueError("Exit /plan before committing.")
+            preview = await commit_preview(self.root, query[7:].strip())
+            message, branch, _, _, diff = preview
+            if await self.push_screen_wait(ConfirmReport(
+                "Commit staged changes locally?",
+                f"{branch}  ·  {message}\n\nGit hooks may run. Nothing will be pushed.\n\n{diff}",
+            )):
+                if await commit_preview(self.root, message) != preview:
+                    raise ValueError("Git state changed. Review /commit again.")
+                self.notice(await git(self.root, "commit", "-m", message))
             return True
         if query == "/clear":
             await self.log_view.remove_children()
